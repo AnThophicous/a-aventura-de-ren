@@ -66,6 +66,18 @@ impl Terrain {
         }
     }
 
+    pub fn forget(&mut self, tile: TilePos) {
+        let touched: Vec<(i32, i32)> = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+            .into_iter()
+            .map(|(dx, dy)| {
+                let x = (tile.x + dx).div_euclid(CHUNK_TILES);
+                let y = (tile.y + dy).div_euclid(CHUNK_TILES);
+                (x, y)
+            })
+            .collect();
+        self.chunks.retain(|(key, _)| !touched.contains(key));
+    }
+
     fn chunk(&mut self, world: &WorldMap, scenery: &Scenery, key: (i32, i32)) -> &Image {
         if let Some(position) = self.chunks.iter().position(|(cached, _)| *cached == key) {
             let recent = self.chunks.remove(position);

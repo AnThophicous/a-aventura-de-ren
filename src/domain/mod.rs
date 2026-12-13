@@ -1,6 +1,11 @@
+pub mod calendar;
+pub mod game;
+pub mod garden;
 pub mod generation;
 pub mod geometry;
 pub mod grid;
+pub mod inventory;
+pub mod items;
 pub mod noise;
 pub mod random;
 pub mod ren;

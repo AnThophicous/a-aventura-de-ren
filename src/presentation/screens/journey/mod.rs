@@ -1,93 +1,372 @@
+mod bag;
 mod camera;
+mod effects;
+mod hud;
 mod regions;
 mod scene;
 
 use std::ops::Range;
 
 use crate::application::world_opening::{OpenedWorld, WorldOrigin};
-use crate::domain::geometry::TILE_SIZE;
-use crate::domain::ren::{Gait, Ren};
+use crate::domain::game::{Chore, Game, Happening};
+use crate::domain::geometry::{Point, TILE_SIZE, TilePos};
+use crate::domain::inventory::HOTBAR;
+use crate::domain::items::Item;
+use crate::domain::ren::{Facing, Gait, Stride};
 use crate::domain::world::WorldMap;
 
 use super::Flow;
-use crate::presentation::art::{Art, Terrain};
-use crate::presentation::controls::Controls;
+use crate::presentation::art::{Art, ICON_SIZE, Terrain};
+use crate::presentation::controls::{Action, Controls};
 use crate::presentation::display::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::presentation::image::Image;
 use crate::presentation::palette::Ink;
 
+use bag::Bag;
 use camera::Camera;
+use effects::{Burst, Effects};
+use hud::Hud;
 use regions::{Region, RegionSign};
-use scene::Prop;
+use scene::{Prop, Stage};
 
 const FADE_SECONDS: f32 = 0.9;
 const SEED_NOTE_SHOWN: Range<f32> = 1.2..6.5;
-const SEED_NOTE_RISE: i32 = 26;
+const SEED_NOTE_RISE: i32 = 52;
+const DUST_EVERY: f32 = 0.12;
+const CANOPY_RISE: f32 = 22.0;
+
+struct Task {
+    chore: Chore,
+    left: f32,
+    length: f32,
+}
+
+impl Task {
+    fn new(chore: Chore) -> Task {
+        let length = match chore {
+            Chore::Chop => 0.32,
+            Chore::Till => 0.38,
+            Chore::Dig => 0.3,
+            Chore::Water => 0.45,
+            Chore::Refill => 0.5,
+            Chore::Sow(_) => 0.25,
+            Chore::Reap | Chore::Gather => 0.22,
+            Chore::Eat => 0.9,
+            Chore::OpenGate | Chore::CloseGate => 0.2,
+            Chore::PickUp => 0.25,
+        };
+        Task {
+            chore,
+            left: length,
+            length,
+        }
+    }
+
+    fn progress(&self) -> f32 {
+        1.0 - self.left / self.length
+    }
+}
 
 pub struct Journey {
-    world: WorldMap,
+    game: Game,
     seed_note: String,
-    ren: Ren,
     camera: Camera,
     terrain: Terrain,
     regions: RegionSign,
+    effects: Effects,
+    hud: Hud,
+    bag: Option<Bag>,
+    task: Option<Task>,
     seconds: f32,
     seconds_walking: f32,
+    dust_clock: f32,
 }
 
 impl Journey {
     pub fn begin(opened: OpenedWorld) -> Journey {
-        let doorstep = opened.map.doorstep();
-        let feet = doorstep.center();
+        let seed_note = seed_note_for(opened.origin, &opened.map);
+        let game = Game::begin(opened.map);
+        let feet = game.ren.position();
+        let region = Region::under(game.world(), feet.tile()).unwrap_or(Region::Farm);
         Journey {
-            seed_note: seed_note_for(opened.origin, &opened.map),
-            regions: RegionSign::starting_in(
-                Region::under(&opened.map, doorstep).unwrap_or(Region::Farm),
-            ),
-            world: opened.map,
-            ren: Ren::standing_at(feet),
+            seed_note,
             camera: Camera::looking_at(feet),
+            regions: RegionSign::starting_in(region),
+            game,
             terrain: Terrain::new(),
+            effects: Effects::new(),
+            hud: Hud::new(),
+            bag: None,
+            task: None,
             seconds: 0.0,
             seconds_walking: 0.0,
+            dust_clock: 0.0,
         }
     }
 
     pub fn step(&mut self, controls: &mut Controls, seconds: f32) -> Flow {
         self.seconds += seconds;
-        self.ren.walk(controls.stride(), &self.world, seconds);
-        self.seconds_walking = match self.ren.gait() {
-            Gait::Standing => 0.0,
-            Gait::Walking | Gait::Trotting => self.seconds_walking + seconds,
+        if self.game.pass_time(seconds) {
+            self.hud
+                .toast(format!("Dia {}", self.game.calendar.day()), None);
+        }
+        self.effects.step(seconds);
+        for slot in self.effects.take_landed() {
+            self.hud.pop(slot);
+        }
+        self.hud.step(seconds);
+        if let Some(bag) = &mut self.bag {
+            if !bag.step(controls, &mut self.game.inventory) {
+                self.bag = None;
+            }
+            self.settle(Stride::default(), seconds);
+            return Flow::Stay;
+        }
+        if controls.take(Action::Inventory) {
+            self.bag = Some(Bag::open(self.game.inventory.selected_index()));
+            return Flow::Stay;
+        }
+        if let Some(slot) = controls.take_slot() {
+            self.game.inventory.select(slot);
+        }
+        let scroll = controls.take_scroll();
+        if scroll != 0 {
+            self.game.inventory.select_next(scroll as isize);
+        }
+        self.advance_task(seconds);
+        if self.task.is_none() {
+            self.try_chore(controls);
+        }
+        let stride = if self.task.is_some() {
+            Stride::default()
+        } else {
+            controls.stride()
         };
-        let feet = self.ren.position();
-        self.camera.follow(feet, seconds);
-        self.regions
-            .notice(Region::under(&self.world, feet.tile()), seconds);
+        self.settle(stride, seconds);
         Flow::Stay
     }
 
     pub fn draw(&mut self, canvas: &mut Image, art: &Art) {
-        let feet = self.ren.position();
-        let world_size = (
-            self.world.width() * TILE_SIZE,
-            self.world.height() * TILE_SIZE,
-        );
-        let view = self.camera.view(feet, world_size);
-        self.terrain.draw(&self.world, &art.scenery, canvas, view);
-        let mut props = scene::gather(&self.world, art, view);
-        let (sprite, mirrored) =
-            art.ren
-                .frame(self.ren.facing(), self.ren.gait(), self.seconds_walking);
-        let foot = (feet.x.round() as i32, feet.y.round() as i32);
-        props.push(Prop::standing(sprite, foot, mirrored));
+        let feet = self.game.ren.position();
+        let view = self.view();
+        self.terrain
+            .draw(self.game.world(), &art.scenery, canvas, view);
+        let stage = Stage {
+            game: &self.game,
+            art,
+            effects: &self.effects,
+            view,
+            seconds: self.seconds,
+        };
+        stage.decorate_ground(canvas);
+        let mut props = stage.gather();
+        props.push(self.ren_prop(art, feet));
+        if let Some(tool) = self.tool_prop(art, feet) {
+            props.push(tool);
+        }
         scene::paint(canvas, props, view);
+        self.effects.draw_particles(canvas, view);
+        let head = (
+            feet.x.round() as i32 - view.0,
+            (feet.y - CANOPY_RISE).round() as i32 - view.1 - 12,
+        );
+        self.effects.draw_hearts(canvas, art, head);
+        if self.task.is_none() && self.bag.is_none() {
+            let ahead = self.game.ren.facing_tile();
+            if let Some(chore) = self.game.chore_at(ahead) {
+                hud::draw_hint(canvas, art, chore, ahead, view, self.seconds);
+            }
+        }
         self.regions.draw(canvas, art);
+        self.hud.draw(canvas, art, &self.game);
+        self.effects.draw_flights(canvas, art);
         self.draw_seed_note(canvas, art);
+        if let Some(bag) = &self.bag {
+            bag.draw(canvas, art, &self.game.inventory);
+        }
     }
 
     pub fn darkness(&self) -> f32 {
-        (1.0 - self.seconds / FADE_SECONDS).max(0.0)
+        let fade = (1.0 - self.seconds / FADE_SECONDS).max(0.0);
+        fade.max(self.game.calendar.darkness())
+    }
+
+    fn view(&self) -> (i32, i32) {
+        let world = self.game.world();
+        let size = (world.width() * TILE_SIZE, world.height() * TILE_SIZE);
+        self.camera.view(self.game.ren.position(), size)
+    }
+
+    fn settle(&mut self, stride: Stride, seconds: f32) {
+        self.game.walk(stride, seconds);
+        self.seconds_walking = match self.game.ren.gait() {
+            Gait::Standing => 0.0,
+            Gait::Walking | Gait::Trotting => self.seconds_walking + seconds,
+        };
+        let feet = self.game.ren.position();
+        if self.game.ren.gait() == Gait::Trotting {
+            self.dust_clock += seconds;
+            if self.dust_clock > DUST_EVERY {
+                self.dust_clock = 0.0;
+                self.effects.burst(Burst::Dust, feet, 2);
+            }
+        }
+        self.camera.follow(feet, seconds);
+        self.regions
+            .notice(Region::under(self.game.world(), feet.tile()), seconds);
+    }
+
+    fn advance_task(&mut self, seconds: f32) {
+        if let Some(task) = &mut self.task {
+            task.left -= seconds;
+            if task.left <= 0.0 {
+                self.task = None;
+            }
+        }
+    }
+
+    fn try_chore(&mut self, controls: &mut Controls) {
+        let pressed = controls.take(Action::Interact);
+        if !pressed && !controls.is_held(Action::Interact) {
+            return;
+        }
+        let at = self.game.ren.facing_tile();
+        let Some(chore) = self.game.chore_at(at) else {
+            return;
+        };
+        let repeats = matches!(
+            chore,
+            Chore::Chop | Chore::Dig | Chore::Gather | Chore::Water
+        );
+        if !pressed && !repeats {
+            return;
+        }
+        let happening = self.game.perform(chore, at);
+        self.react(at, happening);
+        self.task = Some(Task::new(chore));
+    }
+
+    fn react(&mut self, at: TilePos, happening: Happening) {
+        let spot = at.center();
+        let canopy = Point::new(spot.x, spot.y - CANOPY_RISE);
+        match happening {
+            Happening::GateMoved { .. } => self.effects.burst(Burst::Dust, spot, 4),
+            Happening::Found(kind) => {
+                self.effects.burst(Burst::Sparkles, spot, 16);
+                self.hud.toast(format!("Achou: {}", kind.name()), None);
+            }
+            Happening::Harvested(gains) => {
+                self.effects.burst(Burst::Leaves, spot, 6);
+                self.terrain.forget(at);
+                for (item, count) in gains {
+                    self.collect(item, count, spot);
+                }
+            }
+            Happening::Struck { .. } => {
+                self.effects.shake(at);
+                self.effects.burst(Burst::Chips, spot, 5);
+                self.effects.burst(Burst::Leaves, canopy, 4);
+            }
+            Happening::Felled { wood } => {
+                self.effects.burst(Burst::Leaves, canopy, 24);
+                self.effects.burst(Burst::Chips, spot, 10);
+                self.terrain.forget(at);
+                self.collect(Item::Wood, wood, spot);
+            }
+            Happening::Tilled => {
+                self.effects.burst(Burst::Dirt, spot, 12);
+                self.terrain.forget(at);
+            }
+            Happening::Sowed => self.effects.burst(Burst::Dirt, spot, 4),
+            Happening::Watered => self.effects.burst(Burst::Splash, spot, 12),
+            Happening::Refilled => {
+                self.effects.burst(Burst::Splash, spot, 16);
+                self.hud.toast("Regador cheio", Some(Item::WateringCan));
+            }
+            Happening::Shoveled { .. } => self.effects.burst(Burst::Dirt, spot, 8),
+            Happening::Unearthed(find) => {
+                self.effects.burst(Burst::Dirt, spot, 14);
+                match find {
+                    Some(item) => self.collect(item, 1, spot),
+                    None => self.hud.toast("Só terra desta vez", None),
+                }
+            }
+            Happening::Ate => {
+                let mouth = self.game.ren.position();
+                self.effects
+                    .burst(Burst::Crumbs, Point::new(mouth.x, mouth.y - 4.0), 8);
+                self.effects.cheer();
+            }
+            Happening::BagFull => self.hud.toast("A bolsa está cheia", None),
+            Happening::CanEmpty => self.hud.toast(
+                "Regador vazio: encha no poço ou no rio",
+                Some(Item::WateringCan),
+            ),
+        }
+    }
+
+    fn collect(&mut self, item: Item, count: u16, from: Point) {
+        let view = self.view();
+        let screen = (from.x as i32 - view.0, from.y as i32 - view.1 - 10);
+        let slot = self
+            .game
+            .inventory
+            .position(item)
+            .filter(|slot| *slot < HOTBAR)
+            .unwrap_or(HOTBAR - 1);
+        self.effects.fly(item, screen, slot);
+        self.hud
+            .toast(format!("+{count} {}", item.name()), Some(item));
+    }
+
+    fn ren_prop<'a>(&self, art: &'a Art, feet: Point) -> Prop<'a> {
+        let (gait, dip) = match &self.task {
+            Some(task) => (
+                Gait::Standing,
+                i32::from((0.35..0.7).contains(&task.progress())),
+            ),
+            None => (self.game.ren.gait(), 0),
+        };
+        let (sprite, mirrored) = art
+            .ren
+            .frame(self.game.ren.facing(), gait, self.seconds_walking);
+        let foot = (feet.x.round() as i32, feet.y.round() as i32 + dip);
+        Prop::standing(sprite, foot, mirrored)
+    }
+
+    fn tool_prop<'a>(&self, art: &'a Art, feet: Point) -> Option<Prop<'a>> {
+        let task = self.task.as_ref()?;
+        let item = tool_of(task.chore)?;
+        let progress = task.progress();
+        let facing = self.game.ren.facing();
+        let turns = match item {
+            Item::WateringCan => 1,
+            Item::Bread => 0,
+            _ => ((progress * 3.0) as i32).min(2) - 1,
+        };
+        let swing = progress * 8.0;
+        let (x, y, base) = match facing {
+            Facing::Right => (
+                feet.x + 2.0 + swing * 0.6,
+                feet.y - 22.0 + swing,
+                feet.y + 1.0,
+            ),
+            Facing::Left => (
+                feet.x - 2.0 - ICON_SIZE as f32 - swing * 0.6,
+                feet.y - 22.0 + swing,
+                feet.y + 1.0,
+            ),
+            Facing::Down => (feet.x - 2.0, feet.y - 16.0 + swing * 0.5, feet.y + 2.0),
+            Facing::Up => (feet.x - 8.0, feet.y - 28.0 + swing * 0.3, feet.y - 1.0),
+        };
+        let image = art.icons.turned(item, turns);
+        let corner = (x.round() as i32, y.round() as i32);
+        Some(Prop::floating(
+            image,
+            corner,
+            base.round() as i32,
+            facing == Facing::Left,
+        ))
     }
 
     fn draw_seed_note(&self, canvas: &mut Image, art: &Art) {
@@ -100,6 +379,17 @@ impl Journey {
         canvas.shade_rect(left - 6, top + 1, width + 12, 14);
         art.font
             .draw(canvas, &self.seed_note, (left, top), Ink::Paper);
+    }
+}
+
+fn tool_of(chore: Chore) -> Option<Item> {
+    match chore {
+        Chore::Chop => Some(Item::Axe),
+        Chore::Till => Some(Item::Hoe),
+        Chore::Dig => Some(Item::Shovel),
+        Chore::Water | Chore::Refill => Some(Item::WateringCan),
+        Chore::Eat => Some(Item::Bread),
+        _ => None,
     }
 }
 

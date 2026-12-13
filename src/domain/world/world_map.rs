@@ -4,7 +4,7 @@ use crate::domain::seed::Seed;
 
 use super::landmark::{Landmark, LandmarkKind};
 use super::tile::{Tile, can_walk_on};
-use super::treasure::Treasure;
+use super::treasure::{Treasure, TreasureKind};
 
 pub const WORLD_SIZE: i32 = 2048;
 
@@ -67,12 +67,36 @@ impl WorldMap {
 
     pub fn is_walkable(&self, at: TilePos) -> bool {
         let tile = self.tile(at);
-        can_walk_on(tile.ground(), tile.feature())
-            && !self.landmarks.iter().any(|landmark| landmark.occupies(at))
+        can_walk_on(tile.ground(), tile.feature()) && self.building_at(at).is_none()
     }
 
     pub fn treasures(&self) -> &[Treasure] {
         &self.treasures
+    }
+
+    pub fn treasure_at(&self, at: TilePos) -> Option<TreasureKind> {
+        self.treasures
+            .iter()
+            .find(|treasure| treasure.tile == at)
+            .map(|treasure| treasure.kind)
+    }
+
+    pub fn take_treasure(&mut self, at: TilePos) -> Option<TreasureKind> {
+        let index = self
+            .treasures
+            .iter()
+            .position(|treasure| treasure.tile == at)?;
+        Some(self.treasures.swap_remove(index).kind)
+    }
+
+    pub fn building_at(&self, at: TilePos) -> Option<&Landmark> {
+        self.landmarks.iter().find(|landmark| landmark.occupies(at))
+    }
+
+    pub fn alter(&mut self, at: TilePos, tile: Tile) {
+        if self.tiles.contains(at.x, at.y) {
+            self.tiles.set(at.x, at.y, tile);
+        }
     }
 }
 

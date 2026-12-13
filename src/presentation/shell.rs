@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::WindowId;
@@ -18,6 +18,7 @@ use super::screens::{Flow, Screen};
 
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 const LONGEST_FRAME_SECONDS: f32 = 0.05;
+const PIXELS_PER_NOTCH: f32 = 40.0;
 
 pub fn run(source: Result<WorldSource, ArchiveError>) -> Result<(), String> {
     let event_loop = EventLoop::new()
@@ -114,6 +115,7 @@ impl ApplicationHandler for Shell {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::KeyboardInput { event, .. } => self.read_key(event),
+            WindowEvent::MouseWheel { delta, .. } => self.controls.scroll(notches(delta)),
             WindowEvent::Focused(false) => self.controls.release_all(),
             WindowEvent::Occluded(is_hidden) => self.set_visible(!is_hidden),
             WindowEvent::RedrawRequested => self.frame(event_loop),
@@ -138,6 +140,14 @@ impl ApplicationHandler for Shell {
             event_loop.set_control_flow(ControlFlow::WaitUntil(next_frame));
         }
     }
+}
+
+fn notches(delta: MouseScrollDelta) -> i32 {
+    let lines = match delta {
+        MouseScrollDelta::LineDelta(_, lines) => lines,
+        MouseScrollDelta::PixelDelta(position) => position.y as f32 / PIXELS_PER_NOTCH,
+    };
+    -lines.signum() as i32
 }
 
 struct Clock {

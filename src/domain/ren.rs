@@ -1,4 +1,4 @@
-use super::geometry::{Point, length};
+use super::geometry::{Point, TilePos, length};
 use super::world::{Ground, WorldMap};
 
 const WALK_SPEED: f32 = 54.0;
@@ -8,6 +8,7 @@ const MARSH_PACE: f32 = 0.85;
 const FEET_HALF_WIDTH: f32 = 4.0;
 const FEET_HALF_DEPTH: f32 = 2.0;
 const STILLNESS: f32 = 0.01;
+const REACH_AHEAD: f32 = 11.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Facing {
@@ -78,6 +79,20 @@ impl Ren {
         self.slide(0.0, along_y * distance, world);
     }
 
+    pub fn stands_on(&self, tile: TilePos) -> bool {
+        feet_corners(self.position).any(|corner| corner.tile() == tile)
+    }
+
+    pub fn facing_tile(&self) -> TilePos {
+        let (dx, dy) = match self.facing {
+            Facing::Down => (0.0, REACH_AHEAD),
+            Facing::Up => (0.0, -REACH_AHEAD - FEET_HALF_DEPTH),
+            Facing::Left => (-REACH_AHEAD, -FEET_HALF_DEPTH),
+            Facing::Right => (REACH_AHEAD, -FEET_HALF_DEPTH),
+        };
+        Point::new(self.position.x + dx, self.position.y + dy).tile()
+    }
+
     fn slide(&mut self, dx: f32, dy: f32, world: &WorldMap) {
         let next = Point::new(self.position.x + dx, self.position.y + dy);
         if feet_fit(next, world) {
@@ -109,21 +124,23 @@ fn pace_on(ground: Ground) -> f32 {
 }
 
 fn feet_fit(at: Point, world: &WorldMap) -> bool {
+    feet_corners(at).all(|corner| world.is_walkable(corner.tile()))
+}
+
+fn feet_corners(at: Point) -> impl Iterator<Item = Point> {
     [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
         .into_iter()
-        .all(|(side_x, side_y)| {
-            let corner = Point::new(
+        .map(move |(side_x, side_y)| {
+            Point::new(
                 at.x + side_x * FEET_HALF_WIDTH,
                 at.y + side_y * FEET_HALF_DEPTH,
-            );
-            world.is_walkable(corner.tile())
+            )
         })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::geometry::TilePos;
     use crate::domain::grid::Grid;
     use crate::domain::seed::Seed;
     use crate::domain::world::{Feature, Tile};
@@ -161,6 +178,17 @@ mod tests {
         }
         assert!(ren.position().x + FEET_HALF_WIDTH < 80.0);
         assert_eq!(ren.facing(), Facing::Right);
+    }
+
+    #[test]
+    fn ren_faces_the_tile_next_to_him_and_knows_where_he_stands() {
+        let world = meadow_with_river();
+        let mut ren = Ren::standing_at(TilePos::new(2, 2).center());
+        assert_eq!(ren.facing_tile(), TilePos::new(2, 3));
+        ren.walk(stride(1.0, 0.0, false), &world, 0.01);
+        assert_eq!(ren.facing_tile(), TilePos::new(3, 2));
+        assert!(ren.stands_on(TilePos::new(2, 2)));
+        assert!(!ren.stands_on(TilePos::new(3, 2)));
     }
 
     #[test]

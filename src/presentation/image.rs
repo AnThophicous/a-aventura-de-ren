@@ -121,6 +121,28 @@ impl Image {
         }
     }
 
+    pub fn turned(&self, quarter_turns: i32) -> Image {
+        let turns = quarter_turns.rem_euclid(4);
+        let (width, height) = if turns % 2 == 0 {
+            (self.width, self.height)
+        } else {
+            (self.height, self.width)
+        };
+        let mut turned = Image::blank(width, height);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let (to_x, to_y) = match turns {
+                    0 => (x, y),
+                    1 => (self.height - 1 - y, x),
+                    2 => (self.width - 1 - x, self.height - 1 - y),
+                    _ => (y, self.width - 1 - x),
+                };
+                turned.put(to_x, to_y, self.get(x, y));
+            }
+        }
+        turned
+    }
+
     pub fn shade_rect(&mut self, x: i32, y: i32, width: i32, height: i32) {
         for row in y.max(0)..(y + height).min(self.height) {
             for column in x.max(0)..(x + width).min(self.width) {
@@ -177,6 +199,17 @@ mod tests {
         let mut layer = Image::blank(1, 1);
         layer.stamp(&shadow, 0, 0, false);
         assert_eq!(layer.get(0, 0), SHADE);
+    }
+
+    #[test]
+    fn four_quarter_turns_bring_the_picture_back() {
+        let mut picture = Image::blank(3, 2);
+        picture.paint(0, 0, Ink::Cherry);
+        let turned = picture.turned(1);
+        assert_eq!((turned.width(), turned.height()), (2, 3));
+        assert_eq!(turned.get(1, 0), Ink::Cherry as u8);
+        let back = turned.turned(3);
+        assert_eq!(back.get(0, 0), Ink::Cherry as u8);
     }
 
     #[test]

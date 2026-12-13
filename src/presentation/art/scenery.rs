@@ -252,7 +252,7 @@ fn look_of(feature: Feature, ground: Ground) -> Option<(Posture, Look)> {
     let standing = |look| Some((Posture::Standing, look));
     let lying = |look| Some((Posture::Lying, look));
     match feature {
-        Feature::Empty | Feature::Fence => None,
+        Feature::Empty | Feature::Fence | Feature::Gate | Feature::OpenGate => None,
         Feature::Tree => standing(Look::Leafy(MEADOW_TREE)),
         Feature::ForestTree => standing(Look::Leafy(FOREST_TREE)),
         Feature::Araucaria => standing(Look::Araucaria),

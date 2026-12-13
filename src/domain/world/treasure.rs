@@ -72,6 +72,34 @@ impl TreasureKind {
             .find(|kind| kind.simple_key() == key)
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::BemTeViFeather => "Pena de bem-te-vi",
+            Self::JayFeather => "Pena de gralha-azul",
+            Self::HeronFeather => "Pena de garça",
+            Self::MacawFeather => "Pena de arara",
+            Self::PinkShell => "Concha rosa",
+            Self::SpiralShell => "Concha em espiral",
+            Self::RiverPebble => "Pedrinha do rio",
+            Self::RoseQuartz => "Quartzo rosa",
+            Self::PineNut => "Pinhão",
+            Self::FourLeafClover => "Trevo de quatro folhas",
+            Self::Marble => "Bolinha de gude",
+            Self::SpinningTop => "Pião",
+            Self::PassionFlower => "Flor de maracujá",
+            Self::FieldLily => "Lírio do campo",
+            Self::Mango => "Manga",
+            Self::Jabuticabas => "Jabuticabas",
+            Self::CicadaShell => "Casca de cigarra",
+            Self::IpeSeed => "Semente de ipê",
+            Self::SnailShell => "Casquinha de caramujo",
+            Self::WoodenCross => "Cruzinha de madeira",
+            Self::Kite => "Pipa",
+            Self::LostLamb => "Cordeirinho",
+            Self::HymnPage(_) => "Folha do hinário",
+        }
+    }
+
     fn simple_key(self) -> &'static str {
         match self {
             Self::BemTeViFeather => "pena-de-bem-te-vi",

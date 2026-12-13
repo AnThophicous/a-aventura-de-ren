@@ -57,10 +57,12 @@ pub enum Feature {
     Fence,
     SteppingStones,
     TermiteMound,
+    Gate,
+    OpenGate,
 }
 
 impl Feature {
-    pub const COUNT: usize = 29;
+    pub const COUNT: usize = 31;
 
     pub fn is_obstacle(self) -> bool {
         !matches!(
@@ -74,6 +76,7 @@ impl Feature {
                 | Self::Mushrooms
                 | Self::Fern
                 | Self::SteppingStones
+                | Self::OpenGate
         )
     }
 }
@@ -100,7 +103,7 @@ const fn kind(symbol: u8, name: &'static str, ground: Ground, feature: Feature) 
     }
 }
 
-pub static TILE_KINDS: [TileKind; 57] = [
+pub static TILE_KINDS: [TileKind; 62] = [
     kind(b'~', "água funda", Ground::DeepWater, Feature::Empty),
     kind(b'-', "água rasa", Ground::ShallowWater, Feature::Empty),
     kind(b':', "areia", Ground::Sand, Feature::Empty),
@@ -213,6 +216,11 @@ pub static TILE_KINDS: [TileKind; 57] = [
         Ground::GoldenGrass,
         Feature::TermiteMound,
     ),
+    kind(b'r', "porteira fechada", Ground::Grass, Feature::Gate),
+    kind(b'y', "porteira aberta", Ground::Grass, Feature::OpenGate),
+    kind(b'S', "toco da mata", Ground::ForestFloor, Feature::Stump),
+    kind(b'U', "toco do cerrado", Ground::GoldenGrass, Feature::Stump),
+    kind(b'V', "toco na areia", Ground::Sand, Feature::Stump),
 ];
 
 const NO_TILE: u8 = u8::MAX;

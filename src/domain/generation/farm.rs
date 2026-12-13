@@ -25,6 +25,7 @@ const PASTURE: Area = Area::new(46, 1, 10, 11);
 const GARDEN_GATE: (i32, i32) = (16, 12);
 const CHICKEN_GATE: (i32, i32) = (38, 15);
 const PASTURE_GATE: (i32, i32) = (46, 5);
+const WHEAT_GATE: (i32, i32) = (27, 24);
 const GARDEN_PATH_ROWS: [i32; 2] = [12, 15];
 
 const ORANGE_TREES: [(i32, i32); 7] = [(5, 2), (9, 2), (13, 2), (17, 2), (7, 5), (11, 5), (15, 5)];
@@ -109,12 +110,13 @@ pub fn build(terrain: &mut Terrain) -> Vec<Landmark> {
     paint(terrain, BARN_FRONT, Ground::Dirt);
     paint(terrain, FIELD_TRAIL, Ground::Dirt);
     paint(terrain, MAIN_ROAD, Ground::Road);
-    paint(terrain, WHEAT_FIELD, Ground::Wheat);
+    paint(terrain, WHEAT_FIELD.inner(), Ground::Wheat);
     plant_garden(terrain);
     paint(terrain, CHICKEN_RUN.inner(), Ground::Dirt);
     fence(terrain, GARDEN, GARDEN_GATE);
     fence(terrain, CHICKEN_RUN, CHICKEN_GATE);
     fence(terrain, PASTURE, PASTURE_GATE);
+    fence(terrain, WHEAT_FIELD, WHEAT_GATE);
     place_all(terrain, &ORANGE_TREES, Feature::OrangeTree);
     place_all(terrain, &SHADE_TREES, Feature::Tree);
     place_all(terrain, &BUSHES, Feature::Bush);
@@ -185,6 +187,7 @@ fn fence(terrain: &mut Terrain, area: Area, gate: (i32, i32)) {
     area.cells()
         .filter(|cell| area.is_edge(*cell) && *cell != gate)
         .for_each(|cell| terrain.set_feature(at(cell), Feature::Fence));
+    terrain.plant(at(gate), Ground::Grass, Feature::Gate);
 }
 
 fn place_all(terrain: &mut Terrain, spots: &[(i32, i32)], feature: Feature) {

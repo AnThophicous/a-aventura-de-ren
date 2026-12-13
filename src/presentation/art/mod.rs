@@ -1,13 +1,18 @@
 mod brush;
 mod buildings;
+mod farmwork;
+mod icons;
 mod ren;
 mod scenery;
 mod terrain;
 
+pub use icons::ICON_SIZE;
 pub use scenery::Sprite;
 pub use terrain::Terrain;
 
 use buildings::Buildings;
+use farmwork::Farmwork;
+use icons::Icons;
 use ren::RenSprites;
 use scenery::Scenery;
 
@@ -18,6 +23,8 @@ pub struct Art {
     pub scenery: Scenery,
     pub buildings: Buildings,
     pub ren: RenSprites,
+    pub farmwork: Farmwork,
+    pub icons: Icons,
 }
 
 impl Art {
@@ -27,6 +34,8 @@ impl Art {
             scenery: Scenery::paint(),
             buildings: Buildings::paint(),
             ren: RenSprites::paint(),
+            farmwork: Farmwork::paint(),
+            icons: Icons::paint(),
         }
     }
 }

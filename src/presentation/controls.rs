@@ -9,6 +9,9 @@ pub enum Action {
     Left,
     Right,
     Trot,
+    Interact,
+    Inventory,
+    Slot(usize),
     Confirm,
     Back,
     Fullscreen,
@@ -22,9 +25,13 @@ impl Action {
             KeyCode::KeyA | KeyCode::ArrowLeft => Some(Self::Left),
             KeyCode::KeyD | KeyCode::ArrowRight => Some(Self::Right),
             KeyCode::ShiftLeft | KeyCode::ShiftRight => Some(Self::Trot),
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::KeyE | KeyCode::Space => {
-                Some(Self::Confirm)
-            }
+            KeyCode::KeyF | KeyCode::Space => Some(Self::Interact),
+            KeyCode::KeyE | KeyCode::Tab => Some(Self::Inventory),
+            KeyCode::Digit1 => Some(Self::Slot(0)),
+            KeyCode::Digit2 => Some(Self::Slot(1)),
+            KeyCode::Digit3 => Some(Self::Slot(2)),
+            KeyCode::Digit4 => Some(Self::Slot(3)),
+            KeyCode::Enter | KeyCode::NumpadEnter => Some(Self::Confirm),
             KeyCode::Escape => Some(Self::Back),
             KeyCode::F11 => Some(Self::Fullscreen),
             _ => None,
@@ -36,6 +43,7 @@ impl Action {
 pub struct Controls {
     held: Vec<KeyCode>,
     pressed: Vec<Action>,
+    scrolled: i32,
 }
 
 impl Controls {
@@ -58,6 +66,25 @@ impl Controls {
     pub fn release_all(&mut self) {
         self.held.clear();
         self.pressed.clear();
+        self.scrolled = 0;
+    }
+
+    pub fn scroll(&mut self, notches: i32) {
+        self.scrolled += notches;
+    }
+
+    pub fn take_scroll(&mut self) -> i32 {
+        std::mem::take(&mut self.scrolled)
+    }
+
+    pub fn take_slot(&mut self) -> Option<usize> {
+        let slot = self.pressed.iter().find_map(|action| match action {
+            Action::Slot(index) => Some(*index),
+            _ => None,
+        })?;
+        self.pressed
+            .retain(|action| !matches!(action, Action::Slot(_)));
+        Some(slot)
     }
 
     pub fn take(&mut self, action: Action) -> bool {
@@ -84,7 +111,7 @@ impl Controls {
         pull(positive) - pull(negative)
     }
 
-    fn is_held(&self, action: Action) -> bool {
+    pub fn is_held(&self, action: Action) -> bool {
         self.held
             .iter()
             .any(|key| Action::bound_to(*key) == Some(action))
@@ -113,6 +140,18 @@ mod tests {
         controls.register(KeyCode::Enter, true, true);
         assert!(controls.take(Action::Confirm));
         assert!(!controls.take(Action::Confirm));
+    }
+
+    #[test]
+    fn number_keys_pick_a_hotbar_slot_and_the_wheel_adds_up() {
+        let mut controls = Controls::default();
+        controls.register(KeyCode::Digit3, true, false);
+        controls.scroll(-1);
+        controls.scroll(-1);
+        assert_eq!(controls.take_slot(), Some(2));
+        assert_eq!(controls.take_slot(), None);
+        assert_eq!(controls.take_scroll(), -2);
+        assert_eq!(controls.take_scroll(), 0);
     }
 
     #[test]
