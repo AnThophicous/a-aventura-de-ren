@@ -1,7 +1,11 @@
 use std::fmt;
+use std::sync::Arc;
 
+use crate::domain::progress::Progress;
 use crate::domain::seed::Seed;
 use crate::domain::world::WorldMap;
+
+use super::world_opening::WorldSource;
 
 pub enum StoredWorld {
     Missing,
@@ -19,11 +23,33 @@ pub trait SeedSource {
     fn fresh_seed(&self) -> Seed;
 }
 
+pub trait ProgressArchive {
+    fn load(&self) -> Result<Option<Progress>, ArchiveError>;
+    fn save(&self, progress: &Progress) -> Result<(), ArchiveError>;
+    fn discard(&self) -> Result<(), ArchiveError>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldSummary {
+    pub name: String,
+    pub day: Option<u32>,
+    pub seed: Option<String>,
+}
+
+pub trait WorldCatalog {
+    fn worlds(&self) -> Vec<WorldSummary>;
+    fn open(&self, name: &str) -> WorldSource;
+    fn create(&self, name: &str, seed: &str) -> Result<WorldSource, ArchiveError>;
+}
+
+pub type Library = Arc<dyn WorldCatalog + Send + Sync>;
+
 #[derive(Debug)]
 pub enum ArchiveError {
     NoDataFolder,
     Io(String),
     Damaged { line: usize, reason: String },
+    DamagedProgress { line: usize, reason: String },
 }
 
 impl fmt::Display for ArchiveError {
@@ -37,6 +63,10 @@ impl fmt::Display for ArchiveError {
             Self::Damaged { line, reason } => write!(
                 formatter,
                 "O arquivo do mundo tem um problema na linha {line}: {reason}"
+            ),
+            Self::DamagedProgress { line, reason } => write!(
+                formatter,
+                "O arquivo de progresso tem um problema na linha {line}: {reason}"
             ),
         }
     }

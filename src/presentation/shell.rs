@@ -6,8 +6,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::WindowId;
 
-use crate::application::ports::ArchiveError;
-use crate::application::world_opening::WorldSource;
+use crate::application::ports::{ArchiveError, Library};
 
 use super::art::Art;
 use super::controls::{Action, Controls};
@@ -20,10 +19,10 @@ const FRAME: Duration = Duration::from_nanos(16_666_667);
 const LONGEST_FRAME_SECONDS: f32 = 0.05;
 const PIXELS_PER_NOTCH: f32 = 40.0;
 
-pub fn run(source: Result<WorldSource, ArchiveError>) -> Result<(), String> {
+pub fn run(library: Result<Library, ArchiveError>) -> Result<(), String> {
     let event_loop = EventLoop::new()
         .map_err(|error| format!("Não consegui falar com o sistema de janelas: {error}"))?;
-    let mut shell = Shell::new(Screen::first(source));
+    let mut shell = Shell::new(Screen::first(library));
     event_loop
         .run_app(&mut shell)
         .map_err(|error| format!("A janela do jogo parou de responder: {error}"))?;
@@ -58,6 +57,11 @@ impl Shell {
     }
 
     fn read_key(&mut self, event: KeyEvent) {
+        if event.state == ElementState::Pressed
+            && let Some(text) = &event.text
+        {
+            self.controls.type_text(text);
+        }
         let PhysicalKey::Code(key) = event.physical_key else {
             return;
         };
@@ -113,7 +117,10 @@ impl ApplicationHandler for Shell {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.screen.farewell();
+                event_loop.exit();
+            }
             WindowEvent::KeyboardInput { event, .. } => self.read_key(event),
             WindowEvent::MouseWheel { delta, .. } => self.controls.scroll(notches(delta)),
             WindowEvent::Focused(false) => self.controls.release_all(),

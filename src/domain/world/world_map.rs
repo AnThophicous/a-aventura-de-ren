@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::domain::geometry::TilePos;
 use crate::domain::grid::Grid;
 use crate::domain::seed::Seed;
@@ -14,6 +16,7 @@ pub struct WorldMap {
     tiles: Grid<Tile>,
     landmarks: Vec<Landmark>,
     treasures: Vec<Treasure>,
+    altered: BTreeSet<TilePos>,
 }
 
 impl WorldMap {
@@ -28,6 +31,7 @@ impl WorldMap {
             tiles,
             landmarks,
             treasures,
+            altered: BTreeSet::new(),
         }
     }
 
@@ -96,7 +100,15 @@ impl WorldMap {
     pub fn alter(&mut self, at: TilePos, tile: Tile) {
         if self.tiles.contains(at.x, at.y) {
             self.tiles.set(at.x, at.y, tile);
+            self.altered.insert(at);
         }
+    }
+
+    pub fn alterations(&self) -> Vec<(TilePos, Tile)> {
+        self.altered
+            .iter()
+            .map(|at| (*at, self.tile(*at)))
+            .collect()
     }
 }
 

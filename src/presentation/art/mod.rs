@@ -6,6 +6,7 @@ mod ren;
 mod scenery;
 mod terrain;
 
+pub use brush::bayer;
 pub use icons::ICON_SIZE;
 pub use scenery::Sprite;
 pub use terrain::Terrain;

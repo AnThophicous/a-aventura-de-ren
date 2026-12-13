@@ -1,8 +1,6 @@
 use std::env;
 use std::path::PathBuf;
 
-const WORLD_FILE: &str = "mundo.aadrm";
-
 pub struct DataFolder {
     root: PathBuf,
 }
@@ -12,8 +10,8 @@ impl DataFolder {
         platform_root().map(|root| DataFolder { root })
     }
 
-    pub fn world_file(&self) -> PathBuf {
-        self.root.join(WORLD_FILE)
+    pub fn into_root(self) -> PathBuf {
+        self.root
     }
 }
 

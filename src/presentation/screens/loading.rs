@@ -1,7 +1,7 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use crate::application::ports::ArchiveError;
+use crate::application::ports::{ArchiveError, Library};
 use crate::application::world_opening::{OpenedWorld, WorldSource};
 use crate::domain::generation::GenerationStage;
 
@@ -26,11 +26,12 @@ const TALLEST_SPROUT: f32 = 26.0;
 
 enum Progress {
     Reached(GenerationStage),
-    Finished(Result<OpenedWorld, ArchiveError>),
+    Finished(Box<Result<OpenedWorld, ArchiveError>>),
 }
 
 pub struct Loading {
     source: WorldSource,
+    library: Library,
     progress: Receiver<Progress>,
     stage: Option<GenerationStage>,
     growth: [f32; GenerationStage::COUNT],
@@ -38,7 +39,7 @@ pub struct Loading {
 }
 
 impl Loading {
-    pub fn start(source: WorldSource) -> Loading {
+    pub fn start(source: WorldSource, library: Library) -> Loading {
         let (sender, progress) = mpsc::channel();
         let worker_source = source.clone();
         thread::spawn(move || {
@@ -46,10 +47,11 @@ impl Loading {
                 let _ = sender.send(Progress::Reached(stage));
             };
             let outcome = worker_source.open(&mut report);
-            let _ = sender.send(Progress::Finished(outcome));
+            let _ = sender.send(Progress::Finished(Box::new(outcome)));
         });
         Loading {
             source,
+            library,
             progress,
             stage: None,
             growth: [0.0; GenerationStage::COUNT],
@@ -63,23 +65,27 @@ impl Loading {
         loop {
             match self.progress.try_recv() {
                 Ok(Progress::Reached(stage)) => self.stage = Some(stage),
-                Ok(Progress::Finished(Ok(opened))) => {
-                    return Flow::Go(Screen::Journey(Box::new(Journey::begin(opened))));
-                }
-                Ok(Progress::Finished(Err(error))) => {
-                    let failure = Failure::new(&error, Some(self.source.clone()));
-                    return Flow::Go(Screen::Failure(failure));
+                Ok(Progress::Finished(outcome)) => {
+                    return match *outcome {
+                        Ok(opened) => {
+                            let journey =
+                                Journey::begin(opened, self.source.clone(), self.library.clone());
+                            Flow::Go(Screen::Journey(Box::new(journey)))
+                        }
+                        Err(error) => self.fail(&error),
+                    };
                 }
                 Err(TryRecvError::Empty) => return Flow::Stay,
                 Err(TryRecvError::Disconnected) => {
-                    let error = ArchiveError::Io(BROKEN_PHRASE.to_owned());
-                    return Flow::Go(Screen::Failure(Failure::new(
-                        &error,
-                        Some(self.source.clone()),
-                    )));
+                    return self.fail(&ArchiveError::Io(BROKEN_PHRASE.to_owned()));
                 }
             }
         }
+    }
+
+    fn fail(&self, error: &ArchiveError) -> Flow {
+        let failure = Failure::new(error, Some(self.source.clone()), Some(self.library.clone()));
+        Flow::Go(Screen::Failure(failure))
     }
 
     pub fn draw(&self, canvas: &mut Image, art: &Art) {

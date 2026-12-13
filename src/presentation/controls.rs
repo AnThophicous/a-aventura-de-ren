@@ -14,6 +14,7 @@ pub enum Action {
     Slot(usize),
     Confirm,
     Back,
+    Erase,
     Fullscreen,
 }
 
@@ -33,6 +34,7 @@ impl Action {
             KeyCode::Digit4 => Some(Self::Slot(3)),
             KeyCode::Enter | KeyCode::NumpadEnter => Some(Self::Confirm),
             KeyCode::Escape => Some(Self::Back),
+            KeyCode::Backspace => Some(Self::Erase),
             KeyCode::F11 => Some(Self::Fullscreen),
             _ => None,
         }
@@ -44,6 +46,7 @@ pub struct Controls {
     held: Vec<KeyCode>,
     pressed: Vec<Action>,
     scrolled: i32,
+    typed: String,
 }
 
 impl Controls {
@@ -67,6 +70,15 @@ impl Controls {
         self.held.clear();
         self.pressed.clear();
         self.scrolled = 0;
+    }
+
+    pub fn type_text(&mut self, text: &str) {
+        self.typed
+            .extend(text.chars().filter(|letter| !letter.is_control()));
+    }
+
+    pub fn take_typed(&mut self) -> String {
+        std::mem::take(&mut self.typed)
     }
 
     pub fn scroll(&mut self, notches: i32) {
@@ -95,6 +107,7 @@ impl Controls {
 
     pub fn forget_presses(&mut self) {
         self.pressed.clear();
+        self.typed.clear();
     }
 
     pub fn stride(&self) -> Stride {
@@ -152,6 +165,16 @@ mod tests {
         assert_eq!(controls.take_slot(), None);
         assert_eq!(controls.take_scroll(), -2);
         assert_eq!(controls.take_scroll(), 0);
+    }
+
+    #[test]
+    fn typed_letters_keep_accents_and_skip_control_keys() {
+        let mut controls = Controls::default();
+        controls.type_text("Sí");
+        controls.type_text("\r");
+        controls.type_text("tio");
+        assert_eq!(controls.take_typed(), "Sítio");
+        assert_eq!(controls.take_typed(), "");
     }
 
     #[test]

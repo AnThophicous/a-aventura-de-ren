@@ -34,6 +34,17 @@ impl Inventory {
         inventory
     }
 
+    pub fn restore(slots: [Option<Stack>; SLOTS], selected: usize) -> Inventory {
+        Inventory {
+            slots,
+            selected: selected.min(HOTBAR - 1),
+        }
+    }
+
+    pub fn slots(&self) -> [Option<Stack>; SLOTS] {
+        self.slots
+    }
+
     pub fn slot(&self, index: usize) -> Option<Stack> {
         self.slots[index]
     }

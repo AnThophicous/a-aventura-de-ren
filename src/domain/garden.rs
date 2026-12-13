@@ -20,6 +20,21 @@ pub enum Stage {
 }
 
 impl CropKind {
+    pub const ALL: [CropKind; 4] = [Self::Wheat, Self::Corn, Self::Carrot, Self::Pumpkin];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Wheat => "trigo",
+            Self::Corn => "milho",
+            Self::Carrot => "cenoura",
+            Self::Pumpkin => "abobora",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<CropKind> {
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
+    }
+
     pub fn days_to_ripen(self) -> u8 {
         match self {
             Self::Wheat | Self::Carrot => 3,
@@ -68,6 +83,12 @@ pub struct Garden {
 }
 
 impl Garden {
+    pub fn restore(plots: impl IntoIterator<Item = (TilePos, Plot)>) -> Garden {
+        Garden {
+            plots: plots.into_iter().collect(),
+        }
+    }
+
     pub fn plot(&self, at: TilePos) -> Plot {
         self.plots.get(&at).copied().unwrap_or_default()
     }

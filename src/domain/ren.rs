@@ -47,6 +47,14 @@ impl Ren {
         }
     }
 
+    pub fn resume(position: Point, facing: Facing) -> Ren {
+        Ren {
+            position,
+            facing,
+            gait: Gait::Standing,
+        }
+    }
+
     pub fn position(&self) -> Point {
         self.position
     }

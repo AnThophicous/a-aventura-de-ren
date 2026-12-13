@@ -76,6 +76,35 @@ impl Item {
         }
     }
 
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Axe => "machado",
+            Self::Hoe => "enxada",
+            Self::WateringCan => "regador",
+            Self::Shovel => "pa",
+            Self::Bread => "pao",
+            Self::WheatSeeds => "sementes-de-trigo",
+            Self::CornSeeds => "sementes-de-milho",
+            Self::CarrotSeeds => "sementes-de-cenoura",
+            Self::PumpkinSeeds => "sementes-de-abobora",
+            Self::Wheat => "trigo",
+            Self::Corn => "milho",
+            Self::Carrot => "cenoura",
+            Self::Pumpkin => "abobora",
+            Self::Wood => "madeira",
+            Self::Stone => "pedra",
+            Self::Clay => "argila",
+            Self::Worm => "minhoca",
+            Self::Potato => "batata",
+            Self::OldCoin => "moeda-antiga",
+            Self::Crystal => "cristal",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Item> {
+        Self::ALL.into_iter().find(|item| item.key() == key)
+    }
+
     pub fn is_tool(self) -> bool {
         matches!(
             self,
@@ -105,6 +134,13 @@ impl Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_item_comes_back_from_its_key() {
+        for item in Item::ALL {
+            assert_eq!(Item::from_key(item.key()), Some(item));
+        }
+    }
 
     #[test]
     fn tools_never_stack_and_goods_do() {

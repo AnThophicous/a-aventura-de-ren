@@ -194,6 +194,7 @@ fn chore_label(chore: Chore) -> &'static str {
         Chore::Refill => "Encher",
         Chore::Dig => "Cavar",
         Chore::Eat => "Comer",
+        Chore::Sleep => "Dormir",
     }
 }
 

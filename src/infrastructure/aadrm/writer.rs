@@ -45,6 +45,10 @@ fn write_legend(text: &mut String) {
     }
 }
 
+pub fn write_seed_only(seed: &str) -> String {
+    format!("{MAGIC} {VERSION}\n{SEED_KEY}: {seed}\n")
+}
+
 fn write_places(text: &mut String, landmarks: &[Landmark]) {
     text.push_str(&format!("\n[{PLACES_SECTION}]\n"));
     for landmark in landmarks {

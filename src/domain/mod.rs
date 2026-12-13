@@ -7,6 +7,7 @@ pub mod grid;
 pub mod inventory;
 pub mod items;
 pub mod noise;
+pub mod progress;
 pub mod random;
 pub mod ren;
 pub mod seed;

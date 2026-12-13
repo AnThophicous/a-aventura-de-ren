@@ -2,12 +2,14 @@ mod bag;
 mod camera;
 mod effects;
 mod hud;
+mod pause;
 mod regions;
 mod scene;
 
 use std::ops::Range;
 
-use crate::application::world_opening::{OpenedWorld, WorldOrigin};
+use crate::application::ports::Library;
+use crate::application::world_opening::{OpenedWorld, WorldOrigin, WorldSource};
 use crate::domain::game::{Chore, Game, Happening};
 use crate::domain::geometry::{Point, TILE_SIZE, TilePos};
 use crate::domain::inventory::HOTBAR;
@@ -15,7 +17,8 @@ use crate::domain::items::Item;
 use crate::domain::ren::{Facing, Gait, Stride};
 use crate::domain::world::WorldMap;
 
-use super::Flow;
+use super::title::Title;
+use super::{Flow, Screen};
 use crate::presentation::art::{Art, ICON_SIZE, Terrain};
 use crate::presentation::controls::{Action, Controls};
 use crate::presentation::display::{SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -26,6 +29,7 @@ use bag::Bag;
 use camera::Camera;
 use effects::{Burst, Effects};
 use hud::Hud;
+use pause::{Choice as PauseChoice, Pause};
 use regions::{Region, RegionSign};
 use scene::{Prop, Stage};
 
@@ -34,6 +38,7 @@ const SEED_NOTE_SHOWN: Range<f32> = 1.2..6.5;
 const SEED_NOTE_RISE: i32 = 52;
 const DUST_EVERY: f32 = 0.12;
 const CANOPY_RISE: f32 = 22.0;
+const SLUMBER_SECONDS: f32 = 2.6;
 
 struct Task {
     chore: Chore,
@@ -53,7 +58,7 @@ impl Task {
             Chore::Reap | Chore::Gather => 0.22,
             Chore::Eat => 0.9,
             Chore::OpenGate | Chore::CloseGate => 0.2,
-            Chore::PickUp => 0.25,
+            Chore::PickUp | Chore::Sleep => 0.25,
         };
         Task {
             chore,
@@ -69,6 +74,10 @@ impl Task {
 
 pub struct Journey {
     game: Game,
+    source: WorldSource,
+    library: Library,
+    pause: Option<Pause>,
+    slumber: Option<f32>,
     seed_note: String,
     camera: Camera,
     terrain: Terrain,
@@ -83,12 +92,19 @@ pub struct Journey {
 }
 
 impl Journey {
-    pub fn begin(opened: OpenedWorld) -> Journey {
+    pub fn begin(opened: OpenedWorld, source: WorldSource, library: Library) -> Journey {
         let seed_note = seed_note_for(opened.origin, &opened.map);
-        let game = Game::begin(opened.map);
+        let game = match opened.progress {
+            Some(progress) => Game::resume(opened.map, progress),
+            None => Game::begin(opened.map),
+        };
         let feet = game.ren.position();
         let region = Region::under(game.world(), feet.tile()).unwrap_or(Region::Farm);
         Journey {
+            source,
+            library,
+            pause: None,
+            slumber: None,
             seed_note,
             camera: Camera::looking_at(feet),
             regions: RegionSign::starting_in(region),
@@ -106,7 +122,11 @@ impl Journey {
 
     pub fn step(&mut self, controls: &mut Controls, seconds: f32) -> Flow {
         self.seconds += seconds;
+        if let Some(flow) = self.step_overlays(controls, seconds) {
+            return flow;
+        }
         if self.game.pass_time(seconds) {
+            self.save();
             self.hud
                 .toast(format!("Dia {}", self.game.calendar.day()), None);
         }
@@ -124,6 +144,10 @@ impl Journey {
         }
         if controls.take(Action::Inventory) {
             self.bag = Some(Bag::open(self.game.inventory.selected_index()));
+            return Flow::Stay;
+        }
+        if controls.take(Action::Back) {
+            self.pause = Some(Pause::new());
             return Flow::Stay;
         }
         if let Some(slot) = controls.take_slot() {
@@ -184,11 +208,62 @@ impl Journey {
         if let Some(bag) = &self.bag {
             bag.draw(canvas, art, &self.game.inventory);
         }
+        if let Some(pause) = &self.pause {
+            pause.draw(canvas, art, self.seconds);
+        }
     }
 
     pub fn darkness(&self) -> f32 {
         let fade = (1.0 - self.seconds / FADE_SECONDS).max(0.0);
-        fade.max(self.game.calendar.darkness())
+        let sleep = self.slumber.map_or(0.0, |elapsed| {
+            let half = SLUMBER_SECONDS / 2.0;
+            1.0 - ((elapsed - half).abs() / half).min(1.0)
+        });
+        fade.max(sleep).max(self.game.calendar.darkness())
+    }
+
+    pub fn save(&mut self) -> bool {
+        match self.source.save_progress(&self.game.snapshot()) {
+            Ok(()) => true,
+            Err(error) => {
+                self.hud
+                    .toast(format!("Não consegui salvar: {error}"), None);
+                false
+            }
+        }
+    }
+
+    fn step_overlays(&mut self, controls: &mut Controls, seconds: f32) -> Option<Flow> {
+        if let Some(elapsed) = &mut self.slumber {
+            let before = *elapsed;
+            *elapsed += seconds;
+            let after = *elapsed;
+            let half = SLUMBER_SECONDS / 2.0;
+            if before < half && after >= half {
+                let doorstep = self.game.ren.facing_tile();
+                let happening = self.game.perform(Chore::Sleep, doorstep);
+                self.react(doorstep, happening);
+            }
+            if after >= SLUMBER_SECONDS {
+                self.slumber = None;
+            }
+            self.hud.step(seconds);
+            return Some(Flow::Stay);
+        }
+        let pause = self.pause.as_mut()?;
+        let choice = pause.step(controls)?;
+        self.pause = None;
+        match choice {
+            PauseChoice::Resume => Some(Flow::Stay),
+            PauseChoice::ToMenu => {
+                self.save();
+                Some(Flow::Go(Screen::Title(Title::new(self.library.clone()))))
+            }
+            PauseChoice::Quit => {
+                self.save();
+                Some(Flow::Quit)
+            }
+        }
     }
 
     fn view(&self) -> (i32, i32) {
@@ -234,6 +309,10 @@ impl Journey {
         let Some(chore) = self.game.chore_at(at) else {
             return;
         };
+        if chore == Chore::Sleep {
+            self.slumber = Some(0.0);
+            return;
+        }
         let repeats = matches!(
             chore,
             Chore::Chop | Chore::Dig | Chore::Gather | Chore::Water
@@ -298,6 +377,16 @@ impl Journey {
                 self.effects.cheer();
             }
             Happening::BagFull => self.hud.toast("A bolsa está cheia", None),
+            Happening::Slept => {
+                let day = self.game.calendar.day();
+                let saved = self.save();
+                let greeting = if saved {
+                    format!("Bom dia! Dia {day}, jogo salvo")
+                } else {
+                    format!("Bom dia! Dia {day}")
+                };
+                self.hud.toast(greeting, None);
+            }
             Happening::CanEmpty => self.hud.toast(
                 "Regador vazio: encha no poço ou no rio",
                 Some(Item::WateringCan),

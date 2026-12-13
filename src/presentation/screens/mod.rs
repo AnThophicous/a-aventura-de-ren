@@ -1,19 +1,28 @@
 mod failure;
+mod founding;
 mod journey;
 mod loading;
+mod menu;
+mod shelf;
+mod title;
 
-use crate::application::ports::ArchiveError;
-use crate::application::world_opening::WorldSource;
+use crate::application::ports::{ArchiveError, Library};
 
 use super::art::Art;
 use super::controls::Controls;
 use super::image::Image;
 
 use failure::Failure;
+use founding::Founding;
 use journey::Journey;
 use loading::Loading;
+use shelf::Shelf;
+use title::Title;
 
 pub enum Screen {
+    Title(Title),
+    Shelf(Shelf),
+    Founding(Founding),
     Loading(Loading),
     Failure(Failure),
     Journey(Box<Journey>),
@@ -26,15 +35,18 @@ pub enum Flow {
 }
 
 impl Screen {
-    pub fn first(source: Result<WorldSource, ArchiveError>) -> Screen {
-        match source {
-            Ok(source) => Screen::Loading(Loading::start(source)),
-            Err(error) => Screen::Failure(Failure::new(&error, None)),
+    pub fn first(library: Result<Library, ArchiveError>) -> Screen {
+        match library {
+            Ok(library) => Screen::Title(Title::new(library)),
+            Err(error) => Screen::Failure(Failure::new(&error, None, None)),
         }
     }
 
     pub fn step(&mut self, controls: &mut Controls, seconds: f32) -> Flow {
         match self {
+            Self::Title(title) => title.step(controls, seconds),
+            Self::Shelf(shelf) => shelf.step(controls, seconds),
+            Self::Founding(founding) => founding.step(controls, seconds),
             Self::Loading(loading) => loading.step(seconds),
             Self::Failure(failure) => failure.step(controls),
             Self::Journey(journey) => journey.step(controls, seconds),
@@ -43,6 +55,9 @@ impl Screen {
 
     pub fn draw(&mut self, canvas: &mut Image, art: &Art) {
         match self {
+            Self::Title(title) => title.draw(canvas, art),
+            Self::Shelf(shelf) => shelf.draw(canvas, art),
+            Self::Founding(founding) => founding.draw(canvas, art),
             Self::Loading(loading) => loading.draw(canvas, art),
             Self::Failure(failure) => failure.draw(canvas, art),
             Self::Journey(journey) => journey.draw(canvas, art),
@@ -52,7 +67,13 @@ impl Screen {
     pub fn darkness(&self) -> f32 {
         match self {
             Self::Journey(journey) => journey.darkness(),
-            Self::Loading(_) | Self::Failure(_) => 0.0,
+            _ => 0.0,
+        }
+    }
+
+    pub fn farewell(&mut self) {
+        if let Self::Journey(journey) = self {
+            journey.save();
         }
     }
 }

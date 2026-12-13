@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::calendar::Calendar;
-use super::garden::{CropKind, Garden, Stage};
+use super::garden::{CropKind, Garden, Plot, Stage};
 use super::geometry::TilePos;
 use super::inventory::Inventory;
 use super::items::Item;
+use super::progress::Progress;
 use super::random::{mix, unit_at};
 use super::ren::{Ren, Stride};
 use super::world::{Feature, Ground, LandmarkKind, Tile, TreasureKind, WorldMap};
@@ -27,6 +28,7 @@ pub enum Chore {
     Refill,
     Dig,
     Eat,
+    Sleep,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +47,7 @@ pub enum Happening {
     Ate,
     BagFull,
     CanEmpty,
+    Slept,
 }
 
 pub struct Game {
@@ -53,7 +56,7 @@ pub struct Game {
     pub inventory: Inventory,
     pub calendar: Calendar,
     pub garden: Garden,
-    pub found: Vec<TreasureKind>,
+    pub found: Vec<(TilePos, TreasureKind)>,
     water_left: u8,
     wear: HashMap<TilePos, u8>,
     holes: HashSet<TilePos>,
@@ -71,6 +74,46 @@ impl Game {
             water_left: CAN_CAPACITY,
             wear: HashMap::new(),
             holes: HashSet::new(),
+        }
+    }
+
+    pub fn resume(mut world: WorldMap, progress: Progress) -> Game {
+        for (at, tile) in &progress.alterations {
+            world.alter(*at, *tile);
+        }
+        for (at, _) in &progress.findings {
+            world.take_treasure(*at);
+        }
+        Game {
+            ren: Ren::resume(progress.feet, progress.facing),
+            world,
+            inventory: Inventory::restore(progress.slots, progress.selected),
+            calendar: Calendar::at(progress.day, progress.minute as f32),
+            garden: Garden::restore(progress.plots),
+            found: progress.findings,
+            water_left: progress.water.min(CAN_CAPACITY),
+            wear: HashMap::new(),
+            holes: progress.holes.into_iter().collect(),
+        }
+    }
+
+    pub fn snapshot(&self) -> Progress {
+        let mut plots: Vec<(TilePos, Plot)> = self.garden.plots().collect();
+        plots.sort_by_key(|(at, _)| *at);
+        let mut holes: Vec<TilePos> = self.holes.iter().copied().collect();
+        holes.sort();
+        Progress {
+            day: self.calendar.day(),
+            minute: self.calendar.minute() as u32,
+            feet: self.ren.position(),
+            facing: self.ren.facing(),
+            water: self.water_left,
+            selected: self.inventory.selected_index(),
+            slots: self.inventory.slots(),
+            alterations: self.world.alterations(),
+            plots,
+            findings: self.found.clone(),
+            holes,
         }
     }
 
@@ -93,11 +136,15 @@ impl Game {
     pub fn pass_time(&mut self, seconds: f32) -> bool {
         let is_new_day = self.calendar.advance(seconds);
         if is_new_day {
-            self.garden.new_day();
-            self.holes.clear();
-            self.wear.clear();
+            self.start_new_day();
         }
         is_new_day
+    }
+
+    fn start_new_day(&mut self) {
+        self.garden.new_day();
+        self.holes.clear();
+        self.wear.clear();
     }
 
     pub fn chore_at(&self, at: TilePos) -> Option<Chore> {
@@ -110,6 +157,13 @@ impl Game {
         }
         if self.world.treasure_at(at).is_some() {
             return Some(Chore::PickUp);
+        }
+        let is_home = self
+            .world
+            .building_at(at)
+            .is_some_and(|building| building.kind == LandmarkKind::Farmhouse);
+        if is_home {
+            return Some(Chore::Sleep);
         }
         if self
             .garden
@@ -151,6 +205,12 @@ impl Game {
             Chore::Eat => {
                 self.inventory.use_held();
                 Happening::Ate
+            }
+            Chore::Sleep => {
+                if self.calendar.sleep_until_morning() {
+                    self.start_new_day();
+                }
+                Happening::Slept
             }
         }
     }
@@ -199,7 +259,7 @@ impl Game {
     fn pick_up(&mut self, at: TilePos) -> Happening {
         match self.world.take_treasure(at) {
             Some(kind) => {
-                self.found.push(kind);
+                self.found.push((at, kind));
                 Happening::Found(kind)
             }
             None => Happening::Harvested(Vec::new()),
@@ -498,6 +558,30 @@ mod tests {
         assert_eq!(game.chore_at(SPOT), None);
         game.pass_time(crate::domain::calendar::MINUTES_PER_DAY);
         assert_eq!(game.chore_at(SPOT), Some(Chore::Dig));
+    }
+
+    #[test]
+    fn a_saved_day_comes_back_exactly_as_it_was() {
+        let mut game = game_with(Ground::Grass, Feature::Tree);
+        hold(&mut game, Item::Axe);
+        for _ in 0..4 {
+            game.perform(Chore::Chop, SPOT);
+        }
+        let saved = game.snapshot();
+        let fresh = game_with(Ground::Grass, Feature::Tree);
+        let restored = Game::resume(fresh.world, saved.clone());
+        assert_eq!(restored.world().tile(SPOT).feature(), Feature::Stump);
+        assert_eq!(restored.snapshot(), saved);
+    }
+
+    #[test]
+    fn sleeping_at_home_brings_the_next_morning() {
+        let mut game = game_with(Ground::Grass, Feature::Empty);
+        game.pass_time(300.0);
+        let day = game.calendar.day();
+        assert_eq!(game.perform(Chore::Sleep, SPOT), Happening::Slept);
+        assert_eq!(game.calendar.day(), day + 1);
+        assert_eq!(game.calendar.clock(), (6, 0));
     }
 
     #[test]

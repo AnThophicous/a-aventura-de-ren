@@ -2,7 +2,7 @@ mod parser;
 mod writer;
 
 pub use parser::{ParsedWorld, parse};
-pub use writer::write_world;
+pub use writer::{write_seed_only, write_world};
 
 const MAGIC: &str = "AADRM";
 const VERSION: &str = "1";

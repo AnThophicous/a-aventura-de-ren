@@ -6,18 +6,17 @@ mod infrastructure;
 mod presentation;
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use application::ports::ArchiveError;
-use application::world_opening::WorldSource;
+use application::ports::{ArchiveError, Library};
+use infrastructure::catalog::FolderCatalog;
 use infrastructure::data_folder::DataFolder;
-use infrastructure::entropy::SystemEntropy;
-use infrastructure::world_file::WorldFile;
 
 fn main() -> ExitCode {
-    let source = DataFolder::locate()
-        .map(|folder| WorldSource::new(WorldFile::new(folder.world_file()), SystemEntropy))
+    let library = DataFolder::locate()
+        .map(|folder| Arc::new(FolderCatalog::new(folder.into_root())) as Library)
         .ok_or(ArchiveError::NoDataFolder);
-    match presentation::shell::run(source) {
+    match presentation::shell::run(library) {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {
             eprintln!("{reason}");
