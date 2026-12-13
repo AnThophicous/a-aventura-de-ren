@@ -9,6 +9,7 @@ mod title;
 use crate::application::ports::{ArchiveError, Library};
 
 use super::art::Art;
+use super::audio::Theme;
 use super::controls::Controls;
 use super::image::Image;
 
@@ -18,6 +19,8 @@ use journey::Journey;
 use loading::Loading;
 use shelf::Shelf;
 use title::Title;
+
+const NIGHT_THEME_DARKNESS: f32 = 0.3;
 
 pub enum Screen {
     Title(Title),
@@ -68,6 +71,20 @@ impl Screen {
         match self {
             Self::Journey(journey) => journey.darkness(),
             _ => 0.0,
+        }
+    }
+
+    pub fn theme(&self) -> Option<Theme> {
+        match self {
+            Self::Title(_) | Self::Shelf(_) | Self::Founding(_) | Self::Loading(_) => {
+                Some(Theme::Title)
+            }
+            Self::Failure(_) => None,
+            Self::Journey(journey) => Some(if journey.darkness() > NIGHT_THEME_DARKNESS {
+                Theme::Night
+            } else {
+                Theme::Day
+            }),
         }
     }
 

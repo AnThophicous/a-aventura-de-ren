@@ -10,6 +10,7 @@ categories = ["games"]
 publish = false
 
 [dependencies]
+cpal = "0.18"
 softbuffer = { version = "0.4", default-features = false, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
 winit = "0.30"
 

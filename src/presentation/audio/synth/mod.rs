@@ -1,0 +1,13 @@
+pub mod birds;
+pub mod crickets;
+pub mod envelope;
+pub mod filter;
+pub mod flute;
+pub mod karplus;
+pub mod music_box;
+pub mod pad;
+pub mod reverb;
+pub mod shaker;
+pub mod strings;
+pub mod tuning;
+pub mod wave;

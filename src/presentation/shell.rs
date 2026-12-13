@@ -9,6 +9,7 @@ use winit::window::WindowId;
 use crate::application::ports::{ArchiveError, Library};
 
 use super::art::Art;
+use super::audio::Jukebox;
 use super::controls::{Action, Controls};
 use super::display::{Display, SCREEN_HEIGHT, SCREEN_WIDTH};
 use super::image::Image;
@@ -31,6 +32,7 @@ pub fn run(library: Result<Library, ArchiveError>) -> Result<(), String> {
 
 struct Shell {
     display: Option<Display>,
+    jukebox: Option<Jukebox>,
     canvas: Image,
     art: Art,
     screen: Screen,
@@ -45,6 +47,7 @@ impl Shell {
     fn new(screen: Screen) -> Shell {
         Shell {
             display: None,
+            jukebox: None,
             canvas: Image::blank(SCREEN_WIDTH, SCREEN_HEIGHT),
             art: Art::load(),
             screen,
@@ -90,6 +93,9 @@ impl Shell {
             Flow::Quit => return event_loop.exit(),
         }
         self.controls.forget_presses();
+        if let Some(jukebox) = &self.jukebox {
+            jukebox.play(self.screen.theme());
+        }
         self.screen.draw(&mut self.canvas, &self.art);
         let colors = color_table(self.screen.darkness(), self.clock.seconds());
         if let Some(display) = &mut self.display
@@ -107,7 +113,10 @@ impl ApplicationHandler for Shell {
             return;
         }
         match Display::open(event_loop) {
-            Ok(display) => self.display = Some(display),
+            Ok(display) => {
+                self.display = Some(display);
+                self.jukebox = Some(Jukebox::open());
+            }
             Err(reason) => {
                 self.breakdown = Some(reason);
                 event_loop.exit();
