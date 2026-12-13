@@ -20,7 +20,7 @@ jobs:
           - sistema: Windows
             maquina: windows-latest
           - sistema: macOS
-            maquina: macos-14
+            maquina: macos-latest
     runs-on: ${{ matrix.maquina }}
     steps:
       - uses: actions/checkout@v4

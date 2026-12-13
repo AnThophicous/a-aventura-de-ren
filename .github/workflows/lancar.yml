@@ -25,10 +25,10 @@ jobs:
           - maquina: windows-latest
             alvo: x86_64-pc-windows-msvc
             pacote: windows-x86_64
-          - maquina: macos-14
+          - maquina: macos-latest
             alvo: aarch64-apple-darwin
             pacote: macos-apple-silicon
-          - maquina: macos-14
+          - maquina: macos-latest
             alvo: x86_64-apple-darwin
             pacote: macos-intel
     runs-on: ${{ matrix.maquina }}
