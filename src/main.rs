@@ -1,31 +1,26 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod application;
 mod domain;
 mod infrastructure;
 mod presentation;
 
 use std::process::ExitCode;
-use std::time::Instant;
 
-use application::world_opening::open_world;
+use application::ports::ArchiveError;
+use application::world_opening::WorldSource;
 use infrastructure::data_folder::DataFolder;
 use infrastructure::entropy::SystemEntropy;
 use infrastructure::world_file::WorldFile;
-use presentation::console;
 
 fn main() -> ExitCode {
-    let Some(folder) = DataFolder::locate() else {
-        console::report_failure("Não encontrei a pasta de dados do sistema para guardar o mundo.");
-        return ExitCode::FAILURE;
-    };
-    let archive = WorldFile::new(folder.world_file());
-    let started = Instant::now();
-    match open_world(&archive, &SystemEntropy, &mut console::announce) {
-        Ok(opened) => {
-            console::summarize(&opened, started.elapsed());
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            console::report_failure(&error.to_string());
+    let source = DataFolder::locate()
+        .map(|folder| WorldSource::new(WorldFile::new(folder.world_file()), SystemEntropy))
+        .ok_or(ArchiveError::NoDataFolder);
+    match presentation::shell::run(source) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            eprintln!("{reason}");
             ExitCode::FAILURE
         }
     }

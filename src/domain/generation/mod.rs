@@ -27,6 +27,10 @@ pub enum GenerationStage {
     Treasures,
 }
 
+impl GenerationStage {
+    pub const COUNT: usize = 8;
+}
+
 pub fn generate_world(seed: Seed, report: &mut dyn FnMut(GenerationStage)) -> WorldMap {
     report(GenerationStage::Relief);
     let relief = Relief::sculpt(seed, WORLD_SIZE);

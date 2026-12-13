@@ -130,7 +130,7 @@ impl Terrain {
         self.contains(at)
             && ground != Ground::DeepWater
             && !self.is_built(at)
-            && !blocks(self.feature(at))
+            && !self.feature(at).is_obstacle()
     }
 
     pub fn features(&self) -> &Grid<Feature> {
@@ -152,20 +152,6 @@ impl Terrain {
             .collect();
         Grid::from_cells(width, height, tiles)
     }
-}
-
-pub fn blocks(feature: Feature) -> bool {
-    !matches!(
-        feature,
-        Feature::Empty
-            | Feature::TallGrass
-            | Feature::Flowers
-            | Feature::Sunflower
-            | Feature::Cattail
-            | Feature::LilyPad
-            | Feature::Mushrooms
-            | Feature::Fern
-    )
 }
 
 fn compose(ground: Ground, feature: Feature) -> Tile {

@@ -58,6 +58,7 @@ const FLOWERS: [(i32, i32); 10] = [
     (17, 22),
 ];
 const MANGO_TREE: (i32, i32) = (18, 16);
+const MANGO_SHADE: Area = Area::new(16, 14, 7, 5);
 const FIRST_MARBLE: (i32, i32) = (21, 18);
 
 #[derive(Clone, Copy)]
@@ -104,6 +105,7 @@ impl Area {
 pub fn build(terrain: &mut Terrain) -> Vec<Landmark> {
     paint(terrain, Area::new(0, 0, WIDTH, HEIGHT), Ground::Grass);
     paint_rounded(terrain, YARD, Ground::Dirt);
+    paint_rounded(terrain, MANGO_SHADE, Ground::Grass);
     paint(terrain, BARN_FRONT, Ground::Dirt);
     paint(terrain, FIELD_TRAIL, Ground::Dirt);
     paint(terrain, MAIN_ROAD, Ground::Road);

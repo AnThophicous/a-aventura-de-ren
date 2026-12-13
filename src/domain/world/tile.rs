@@ -58,6 +58,20 @@ pub enum Feature {
 
 impl Feature {
     pub const COUNT: usize = 27;
+
+    pub fn is_obstacle(self) -> bool {
+        !matches!(
+            self,
+            Self::Empty
+                | Self::TallGrass
+                | Self::Flowers
+                | Self::Sunflower
+                | Self::Cattail
+                | Self::LilyPad
+                | Self::Mushrooms
+                | Self::Fern
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -194,6 +208,14 @@ impl Tile {
 
     pub fn kind(self) -> &'static TileKind {
         &TILE_KINDS[self.0 as usize]
+    }
+
+    pub fn ground(self) -> Ground {
+        self.kind().ground
+    }
+
+    pub fn feature(self) -> Feature {
+        self.kind().feature
     }
 }
 

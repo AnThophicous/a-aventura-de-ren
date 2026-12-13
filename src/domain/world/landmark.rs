@@ -146,6 +146,12 @@ impl Landmark {
         let area = self.kind.footprint();
         self.origin.offset(area.width / 2, area.height)
     }
+
+    pub fn occupies(&self, at: TilePos) -> bool {
+        let area = self.kind.footprint();
+        (self.origin.x..self.origin.x + area.width).contains(&at.x)
+            && (self.origin.y..self.origin.y + area.height).contains(&at.y)
+    }
 }
 
 #[cfg(test)]
@@ -163,5 +169,16 @@ mod tests {
     fn entrance_sits_just_below_the_middle_of_the_building() {
         let church = Landmark::new(LandmarkKind::Church, TilePos::new(10, 20), "Igrejinha");
         assert_eq!(church.entrance(), TilePos::new(12, 22));
+        assert!(!church.occupies(church.entrance()));
+    }
+
+    #[test]
+    fn buildings_occupy_exactly_their_footprint() {
+        let well = Landmark::new(LandmarkKind::Well, TilePos::new(4, 7), "Poço");
+        let covered: Vec<TilePos> = (0..10)
+            .flat_map(|y| (0..10).map(move |x| TilePos::new(x, y)))
+            .filter(|tile| well.occupies(*tile))
+            .collect();
+        assert_eq!(covered, [TilePos::new(4, 7), TilePos::new(5, 7)]);
     }
 }

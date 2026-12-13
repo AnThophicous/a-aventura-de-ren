@@ -2,8 +2,8 @@ use crate::domain::geometry::TilePos;
 use crate::domain::grid::Grid;
 use crate::domain::seed::Seed;
 
-use super::landmark::Landmark;
-use super::tile::Tile;
+use super::landmark::{Landmark, LandmarkKind};
+use super::tile::{Ground, Tile};
 use super::treasure::Treasure;
 
 pub const WORLD_SIZE: i32 = 2048;
@@ -55,7 +55,64 @@ impl WorldMap {
         &self.landmarks
     }
 
+    pub fn doorstep(&self) -> TilePos {
+        self.landmarks
+            .iter()
+            .find(|landmark| landmark.kind == LandmarkKind::Farmhouse)
+            .map_or(
+                TilePos::new(self.width() / 2, self.height() / 2),
+                Landmark::entrance,
+            )
+    }
+
+    pub fn is_walkable(&self, at: TilePos) -> bool {
+        let tile = self.tile(at);
+        tile.ground() != Ground::DeepWater
+            && !tile.feature().is_obstacle()
+            && !self.landmarks.iter().any(|landmark| landmark.occupies(at))
+    }
+
     pub fn treasures(&self) -> &[Treasure] {
         &self.treasures
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::world::Feature;
+
+    fn grass_with(landmarks: Vec<Landmark>) -> WorldMap {
+        let grass = Tile::compose(Ground::Grass, Feature::Empty).unwrap();
+        let mut tiles = Grid::filled(12, 12, grass);
+        tiles.set(
+            1,
+            1,
+            Tile::compose(Ground::Grass, Feature::MangoTree).unwrap(),
+        );
+        tiles.set(
+            2,
+            1,
+            Tile::compose(Ground::Grass, Feature::Flowers).unwrap(),
+        );
+        WorldMap::new(Seed::new(5), tiles, landmarks, Vec::new())
+    }
+
+    #[test]
+    fn trees_and_buildings_block_the_way_but_flowers_do_not() {
+        let house = Landmark::new(LandmarkKind::Farmhouse, TilePos::new(2, 5), "Casa dos Tios");
+        let world = grass_with(vec![house]);
+        assert!(!world.is_walkable(TilePos::new(1, 1)));
+        assert!(world.is_walkable(TilePos::new(2, 1)));
+        assert!(!world.is_walkable(TilePos::new(9, 6)));
+        assert!(world.is_walkable(TilePos::new(10, 6)));
+        assert!(!world.is_walkable(TilePos::new(-1, 3)));
+    }
+
+    #[test]
+    fn ren_wakes_up_at_the_door_of_the_farmhouse() {
+        let house = Landmark::new(LandmarkKind::Farmhouse, TilePos::new(2, 5), "Casa dos Tios");
+        assert_eq!(grass_with(vec![house]).doorstep(), TilePos::new(6, 7));
+        assert_eq!(grass_with(Vec::new()).doorstep(), TilePos::new(6, 6));
     }
 }

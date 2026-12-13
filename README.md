@@ -5,6 +5,21 @@ dez anos que mora numa fazenda com os tios e quer conhecer tudo o que Deus fez.
 
 Projeto indie, gratuito e livre, distribuído sob a GNU GPL versão 3 ou posterior.
 
+## Como jogar
+
+| Tecla | O que faz |
+| --- | --- |
+| WASD ou setas | o Ren anda |
+| Shift | o Ren trota |
+| F11 | tela cheia |
+
+A imagem é desenhada em 480×270 e ampliada só em passos inteiros, para o pixel ficar nítido em
+qualquer monitor. O chão é desenhado em blocos guardados na memória e só o que aparece na tela é
+redesenhado a cada quadro, o que deixa o jogo leve até em computador fraco.
+
+Se o arquivo do mundo estiver com algum problema, o jogo mostra a linha com defeito e espera:
+conserte o arquivo e aperte Enter para tentar de novo.
+
 ## O mundo e a semente
 
 Cada mundo nasce de uma semente. A mesma semente gera o mesmo mundo em qualquer sistema; só a

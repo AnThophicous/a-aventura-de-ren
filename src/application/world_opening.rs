@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::domain::generation::{GenerationStage, generate_world};
 use crate::domain::seed::Seed;
 use crate::domain::world::WorldMap;
@@ -16,7 +18,36 @@ pub struct OpenedWorld {
     pub origin: WorldOrigin,
 }
 
-pub fn open_world(
+#[derive(Clone)]
+pub struct WorldSource {
+    archive: Arc<dyn WorldArchive + Send + Sync>,
+    seeds: Arc<dyn SeedSource + Send + Sync>,
+}
+
+impl WorldSource {
+    pub fn new(
+        archive: impl WorldArchive + Send + Sync + 'static,
+        seeds: impl SeedSource + Send + Sync + 'static,
+    ) -> WorldSource {
+        WorldSource {
+            archive: Arc::new(archive),
+            seeds: Arc::new(seeds),
+        }
+    }
+
+    pub fn open(
+        &self,
+        report: &mut dyn FnMut(GenerationStage),
+    ) -> Result<OpenedWorld, ArchiveError> {
+        open_world(self.archive.as_ref(), self.seeds.as_ref(), report)
+    }
+
+    pub fn location(&self) -> String {
+        self.archive.location()
+    }
+}
+
+fn open_world(
     archive: &dyn WorldArchive,
     seeds: &dyn SeedSource,
     report: &mut dyn FnMut(GenerationStage),

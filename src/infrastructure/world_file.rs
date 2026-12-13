@@ -45,6 +45,10 @@ impl WorldArchive for WorldFile {
         write_atomically(&self.path, aadrm::write_world(world).as_bytes())
             .map_err(|error| ArchiveError::Io(error.to_string()))
     }
+
+    fn location(&self) -> String {
+        self.path.display().to_string()
+    }
 }
 
 fn decode(bytes: Vec<u8>) -> String {

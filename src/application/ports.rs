@@ -12,6 +12,7 @@ pub enum StoredWorld {
 pub trait WorldArchive {
     fn load(&self) -> Result<StoredWorld, ArchiveError>;
     fn save(&self, world: &WorldMap) -> Result<(), ArchiveError>;
+    fn location(&self) -> String;
 }
 
 pub trait SeedSource {
@@ -20,6 +21,7 @@ pub trait SeedSource {
 
 #[derive(Debug)]
 pub enum ArchiveError {
+    NoDataFolder,
     Io(String),
     Damaged { line: usize, reason: String },
 }
@@ -27,6 +29,10 @@ pub enum ArchiveError {
 impl fmt::Display for ArchiveError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoDataFolder => write!(
+                formatter,
+                "O sistema não informou a pasta de dados do usuário, então não há onde guardar o mundo."
+            ),
             Self::Io(reason) => write!(formatter, "Não consegui ler nem gravar o mundo: {reason}"),
             Self::Damaged { line, reason } => write!(
                 formatter,

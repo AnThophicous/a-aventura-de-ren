@@ -254,7 +254,7 @@ impl Basin {
             (from.0 + to.0) / 2.0 - dy / span * swing,
             (from.1 + to.1) / 2.0 + dx / span * swing,
         );
-        let is_ford = hash_point(bends ^ 0xF0, cell_x, cell_y) % FORD_EVERY == 0;
+        let is_ford = hash_point(bends ^ 0xF0, cell_x, cell_y).is_multiple_of(FORD_EVERY);
         Channel {
             from,
             bend,
