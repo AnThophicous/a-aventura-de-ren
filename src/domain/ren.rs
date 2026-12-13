@@ -92,13 +92,17 @@ impl Ren {
     }
 
     pub fn facing_tile(&self) -> TilePos {
+        self.facing_point().tile()
+    }
+
+    pub fn facing_point(&self) -> Point {
         let (dx, dy) = match self.facing {
             Facing::Down => (0.0, REACH_AHEAD),
             Facing::Up => (0.0, -REACH_AHEAD - FEET_HALF_DEPTH),
             Facing::Left => (-REACH_AHEAD, -FEET_HALF_DEPTH),
             Facing::Right => (REACH_AHEAD, -FEET_HALF_DEPTH),
         };
-        Point::new(self.position.x + dx, self.position.y + dy).tile()
+        Point::new(self.position.x + dx, self.position.y + dy)
     }
 
     fn slide(&mut self, dx: f32, dy: f32, world: &WorldMap) {

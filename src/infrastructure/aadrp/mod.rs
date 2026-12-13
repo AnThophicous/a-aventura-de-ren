@@ -12,6 +12,12 @@ const TIME_KEY: &str = "hora";
 const REN_KEY: &str = "ren";
 const WATER_KEY: &str = "regador";
 const HAND_KEY: &str = "mao";
+const EGGS_KEY: &str = "ovos";
+const ANIMALS_SECTION: &str = "bichos";
+const MISSIONS_SECTION: &str = "missoes";
+const PETTED: &str = "carinho";
+const FED: &str = "comida";
+const MILKED: &str = "leite";
 const BAG_SECTION: &str = "bolsa";
 const CHANGES_SECTION: &str = "mudancas";
 const GARDEN_SECTION: &str = "horta";
@@ -30,6 +36,7 @@ const FACINGS: [(&str, crate::domain::ren::Facing); 4] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::animals::Care;
     use crate::domain::garden::{CropKind, Plant, Plot};
     use crate::domain::geometry::{Point, TilePos};
     use crate::domain::inventory::{SLOTS, Stack};
@@ -81,6 +88,21 @@ mod tests {
             ],
             findings: vec![(TilePos::new(1001, 1020), TreasureKind::Marble)],
             holes: vec![TilePos::new(1010, 1010)],
+            eggs: 3,
+            cares: vec![
+                Care {
+                    petted: true,
+                    fed: true,
+                    milked: false,
+                },
+                Care::default(),
+                Care {
+                    petted: false,
+                    fed: false,
+                    milked: true,
+                },
+            ],
+            tallies: vec![2, 0, 1],
         }
     }
 

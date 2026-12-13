@@ -1,3 +1,4 @@
+use super::animals::Care;
 use super::garden::Plot;
 use super::geometry::{Point, TilePos};
 use super::inventory::{SLOTS, Stack};
@@ -17,4 +18,7 @@ pub struct Progress {
     pub plots: Vec<(TilePos, Plot)>,
     pub findings: Vec<(TilePos, TreasureKind)>,
     pub holes: Vec<TilePos>,
+    pub eggs: u8,
+    pub cares: Vec<Care>,
+    pub tallies: Vec<u8>,
 }

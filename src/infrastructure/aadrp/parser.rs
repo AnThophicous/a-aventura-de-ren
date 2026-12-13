@@ -1,5 +1,6 @@
 use std::str::FromStr;
 
+use crate::domain::animals::Care;
 use crate::domain::garden::{CropKind, Plant, Plot};
 use crate::domain::geometry::{Point, TilePos};
 use crate::domain::inventory::{HOTBAR, SLOTS, Stack};
@@ -9,9 +10,9 @@ use crate::domain::ren::Facing;
 use crate::domain::world::{TILE_KINDS, Tile, TreasureKind};
 
 use super::{
-    BAG_SECTION, CHANGES_SECTION, DAY_KEY, DRY, EMPTY_PLOT, FACINGS, FINDINGS_SECTION,
-    GARDEN_SECTION, HAND_KEY, HOLES_SECTION, MAGIC, NOTE_MARK, REN_KEY, TIME_KEY, VERSION,
-    WATER_KEY, WET,
+    ANIMALS_SECTION, BAG_SECTION, CHANGES_SECTION, DAY_KEY, DRY, EGGS_KEY, EMPTY_PLOT, FACINGS,
+    FED, FINDINGS_SECTION, GARDEN_SECTION, HAND_KEY, HOLES_SECTION, MAGIC, MILKED,
+    MISSIONS_SECTION, NOTE_MARK, PETTED, REN_KEY, TIME_KEY, VERSION, WATER_KEY, WET,
 };
 
 const BYTE_ORDER_MARK: char = '\u{feff}';
@@ -29,6 +30,8 @@ enum Section {
     Garden,
     Findings,
     Holes,
+    Animals,
+    Missions,
 }
 
 #[derive(Clone, Copy)]
@@ -99,6 +102,9 @@ struct Draft {
     plots: Vec<(TilePos, Plot)>,
     findings: Vec<(TilePos, TreasureKind)>,
     holes: Vec<TilePos>,
+    eggs: u8,
+    cares: Vec<Care>,
+    tallies: Vec<u8>,
 }
 
 pub fn parse(text: &str) -> Result<Progress, ParseError> {
@@ -142,6 +148,8 @@ pub fn parse(text: &str) -> Result<Progress, ParseError> {
             Some(Section::Garden) => draft.plot(line)?,
             Some(Section::Findings) => draft.finding(line)?,
             Some(Section::Holes) => draft.hole(line)?,
+            Some(Section::Animals) => draft.care(line)?,
+            Some(Section::Missions) => draft.tally(line)?,
         }
     }
     let last = text.lines().count().max(1);
@@ -155,6 +163,8 @@ fn section_named(name: &str) -> Option<Section> {
         (GARDEN_SECTION, Section::Garden),
         (FINDINGS_SECTION, Section::Findings),
         (HOLES_SECTION, Section::Holes),
+        (ANIMALS_SECTION, Section::Animals),
+        (MISSIONS_SECTION, Section::Missions),
     ]
     .into_iter()
     .find(|(known, _)| known.eq_ignore_ascii_case(name.trim()))
@@ -184,6 +194,7 @@ impl Draft {
                 self.ren = Some((feet, facing));
             }
             WATER_KEY => self.water = words.number("a água do regador")?,
+            EGGS_KEY => self.eggs = words.number("os ovos")?,
             HAND_KEY => {
                 let slot: usize = words.number("o espaço da mão")?;
                 if !(1..=HOTBAR).contains(&slot) {
@@ -271,6 +282,45 @@ impl Draft {
         words.finish()
     }
 
+    fn care(&mut self, line: Line) -> Result<(), ParseError> {
+        let mut words = line.words();
+        let index: usize = words.number("o número do bicho")?;
+        if index == 0 {
+            return Err(line.error("os bichos são contados a partir de 1"));
+        }
+        if self.cares.len() < index {
+            self.cares.resize(index, Care::default());
+        }
+        let care = &mut self.cares[index - 1];
+        for word in words.rest.by_ref() {
+            match word {
+                PETTED => care.petted = true,
+                FED => care.fed = true,
+                MILKED => care.milked = true,
+                other => {
+                    return Err(line.error(format!(
+                        "um bicho recebe '{PETTED}', '{FED}' ou '{MILKED}', e veio '{other}'"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn tally(&mut self, line: Line) -> Result<(), ParseError> {
+        let mut words = line.words();
+        let index: usize = words.number("o número da missão")?;
+        let done: u8 = words.number("quantas vezes foi feita")?;
+        if index == 0 {
+            return Err(line.error("as missões são contadas a partir de 1"));
+        }
+        if self.tallies.len() < index {
+            self.tallies.resize(index, 0);
+        }
+        self.tallies[index - 1] = done;
+        words.finish()
+    }
+
     fn finish(self, last_line: usize) -> Result<Progress, ParseError> {
         let missing = |what: &str| ParseError {
             line: last_line,
@@ -289,6 +339,9 @@ impl Draft {
             plots: self.plots,
             findings: self.findings,
             holes: self.holes,
+            eggs: self.eggs,
+            cares: self.cares,
+            tallies: self.tallies,
         })
     }
 }

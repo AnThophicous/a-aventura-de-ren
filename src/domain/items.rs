@@ -22,13 +22,15 @@ pub enum Item {
     Potato,
     OldCoin,
     Crystal,
+    Milk,
+    Egg,
 }
 
 const TOOL_STACK: u16 = 1;
 const GOODS_STACK: u16 = 64;
 
 impl Item {
-    pub const ALL: [Item; 20] = [
+    pub const ALL: [Item; 22] = [
         Self::Axe,
         Self::Hoe,
         Self::WateringCan,
@@ -49,6 +51,8 @@ impl Item {
         Self::Potato,
         Self::OldCoin,
         Self::Crystal,
+        Self::Milk,
+        Self::Egg,
     ];
 
     pub fn name(self) -> &'static str {
@@ -73,6 +77,8 @@ impl Item {
             Self::Potato => "Batata",
             Self::OldCoin => "Moeda antiga",
             Self::Crystal => "Cristal",
+            Self::Milk => "Leite",
+            Self::Egg => "Ovo",
         }
     }
 
@@ -98,6 +104,8 @@ impl Item {
             Self::Potato => "batata",
             Self::OldCoin => "moeda-antiga",
             Self::Crystal => "cristal",
+            Self::Milk => "leite",
+            Self::Egg => "ovo",
         }
     }
 
