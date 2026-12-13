@@ -73,9 +73,9 @@ impl Hud {
 
     pub fn draw(&self, canvas: &mut Image, art: &Art, game: &Game) {
         let selected = game.inventory.selected_index();
-        for index in 0..HOTBAR {
+        for (index, pop) in self.pops.iter().enumerate() {
             let (x, y) = slot_corner(index);
-            let lift = if index == selected { 2 } else { 0 } + (self.pops[index] * 12.0) as i32;
+            let lift = if index == selected { 2 } else { 0 } + (pop * 12.0) as i32;
             let look = if index == selected {
                 SlotLook::Chosen
             } else {
