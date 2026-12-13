@@ -8,6 +8,7 @@ mod sites;
 mod terrain;
 mod treasures;
 
+use crate::domain::animals::Pens;
 use crate::domain::geometry::TilePos;
 use crate::domain::seed::Seed;
 use crate::domain::world::{WORLD_SIZE, WorldMap};
@@ -34,6 +35,10 @@ impl GenerationStage {
 
 pub fn is_on_farm(at: TilePos) -> bool {
     farm::contains(at)
+}
+
+pub fn farm_pens() -> Pens {
+    farm::pens()
 }
 
 pub fn generate_world(seed: Seed, report: &mut dyn FnMut(GenerationStage)) -> WorldMap {

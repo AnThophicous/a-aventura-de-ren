@@ -15,6 +15,9 @@ const FLIGHT_SECONDS: f32 = 0.65;
 const FLIGHT_ARC: f32 = 34.0;
 const HEART_SECONDS: f32 = 1.1;
 const HEART_RISE: f32 = 12.0;
+const CRITTER_EVERY: f32 = 0.9;
+const CRITTER_SECONDS: f32 = 5.0;
+const FLUTTER: f32 = 7.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Burst {
@@ -25,6 +28,8 @@ pub enum Burst {
     Sparkles,
     Crumbs,
     Dust,
+    Grain,
+    Petals,
 }
 
 impl Burst {
@@ -37,6 +42,8 @@ impl Burst {
             Self::Sparkles => &[Ink::Sun2, Ink::Snow, Ink::Sun1],
             Self::Crumbs => &[Ink::Bark3, Ink::Sand2],
             Self::Dust => &[Ink::Soil3, Ink::Sand1],
+            Self::Grain => &[Ink::Straw3, Ink::Straw4, Ink::Sun1],
+            Self::Petals => &[Ink::Rose1, Ink::Snow, Ink::Sun2, Ink::Lilac2],
         }
     }
 
@@ -46,13 +53,24 @@ impl Burst {
             Self::Sparkles => (24.0, 40.0, 0.6),
             Self::Dust => (14.0, 18.0, 0.35),
             Self::Splash => (30.0, 70.0, 0.45),
+            Self::Petals => (18.0, 30.0, 0.8),
             _ => (36.0, 80.0, 0.55),
         }
     }
 
-    fn falls(self) -> bool {
-        !matches!(self, Self::Sparkles)
+    fn motion(self) -> Motion {
+        match self {
+            Self::Sparkles => Motion::Floating,
+            _ => Motion::Falling,
+        }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Motion {
+    Falling,
+    Floating,
+    Glowing,
 }
 
 struct Particle {
@@ -61,8 +79,9 @@ struct Particle {
     drift: (f32, f32),
     climb: f32,
     life: f32,
+    age: f32,
     ink: Ink,
-    falls: bool,
+    motion: Motion,
 }
 
 struct Flight {
@@ -76,8 +95,9 @@ pub struct Effects {
     particles: Vec<Particle>,
     flights: Vec<Flight>,
     shakes: HashMap<TilePos, f32>,
-    hearts: Vec<f32>,
+    hearts: Vec<(Point, f32)>,
     landed: Vec<usize>,
+    critter_clock: f32,
     rng: Rng,
 }
 
@@ -88,6 +108,7 @@ impl Effects {
             flights: Vec::new(),
             shakes: HashMap::new(),
             hearts: Vec::new(),
+            critter_clock: 0.0,
             landed: Vec::new(),
             rng: Rng::new(0x0EFF_EC75),
         }
@@ -109,8 +130,9 @@ impl Effects {
                 ),
                 climb: self.rng.between(lift * 0.4, lift),
                 life: self.rng.between(life * 0.6, life),
+                age: 0.0,
                 ink: *self.rng.pick(inks),
-                falls: burst.falls(),
+                motion: burst.motion(),
             });
         }
     }
@@ -134,8 +156,40 @@ impl Effects {
         });
     }
 
-    pub fn cheer(&mut self) {
-        self.hearts.push(0.0);
+    pub fn cheer(&mut self, at: Point) {
+        self.hearts.push((at, 0.0));
+    }
+
+    pub fn stir_critters(&mut self, seconds: f32, view: (i32, i32), is_night: bool) {
+        self.critter_clock -= seconds;
+        if self.critter_clock > 0.0 {
+            return;
+        }
+        self.critter_clock = self.rng.between(CRITTER_EVERY * 0.5, CRITTER_EVERY * 1.5);
+        let spot = (
+            view.0 as f32 + self.rng.between(20.0, 460.0),
+            view.1 as f32 + self.rng.between(30.0, 240.0),
+        );
+        let (ink, motion) = if is_night {
+            (*self.rng.pick(&[Ink::Sun2, Ink::Leaf5]), Motion::Glowing)
+        } else {
+            (
+                *self
+                    .rng
+                    .pick(&[Ink::Rose1, Ink::Sun2, Ink::Lilac2, Ink::Snow, Ink::Orange]),
+                Motion::Floating,
+            )
+        };
+        self.particles.push(Particle {
+            spot,
+            height: self.rng.between(6.0, 18.0),
+            drift: (self.rng.between(-12.0, 12.0), self.rng.between(-6.0, 6.0)),
+            climb: 0.0,
+            life: CRITTER_SECONDS,
+            age: 0.0,
+            ink,
+            motion,
+        });
     }
 
     pub fn take_landed(&mut self) -> Vec<usize> {
@@ -145,11 +199,15 @@ impl Effects {
     pub fn step(&mut self, seconds: f32) {
         for particle in &mut self.particles {
             particle.life -= seconds;
+            particle.age += seconds;
             particle.spot.0 += particle.drift.0 * seconds;
             particle.spot.1 += particle.drift.1 * seconds;
             particle.height += particle.climb * seconds;
-            if particle.falls {
-                particle.climb -= GRAVITY * seconds;
+            match particle.motion {
+                Motion::Falling => particle.climb -= GRAVITY * seconds,
+                Motion::Floating | Motion::Glowing => {
+                    particle.climb = (particle.age * FLUTTER).sin() * 10.0;
+                }
             }
             if particle.height < 0.0 {
                 particle.height = 0.0;
@@ -171,26 +229,31 @@ impl Effects {
             *left -= seconds;
             *left > 0.0
         });
-        for heart in &mut self.hearts {
-            *heart += seconds;
+        for (_, age) in &mut self.hearts {
+            *age += seconds;
         }
-        self.hearts.retain(|age| *age < HEART_SECONDS);
+        self.hearts.retain(|(_, age)| *age < HEART_SECONDS);
     }
 
     pub fn draw_particles(&self, canvas: &mut Image, view: (i32, i32)) {
         for particle in &self.particles {
+            let is_dark = particle.motion == Motion::Glowing && (particle.age * 4.0).sin() < 0.0;
+            if is_dark {
+                continue;
+            }
             let x = particle.spot.0 as i32 - view.0;
             let y = (particle.spot.1 - particle.height) as i32 - view.1;
             canvas.paint(x, y, particle.ink);
         }
     }
 
-    pub fn draw_hearts(&self, canvas: &mut Image, art: &Art, above_head: (i32, i32)) {
+    pub fn draw_hearts(&self, canvas: &mut Image, art: &Art, view: (i32, i32)) {
         let heart = art.icons.heart();
-        for age in &self.hearts {
+        for (at, age) in &self.hearts {
             let rise = (age / HEART_SECONDS * HEART_RISE) as i32;
-            let x = above_head.0 - heart.width() / 2;
-            canvas.stamp(heart, x, above_head.1 - rise, false);
+            let x = at.x as i32 - view.0 - heart.width() / 2;
+            let y = at.y as i32 - view.1 - rise;
+            canvas.stamp(heart, x, y, false);
         }
     }
 

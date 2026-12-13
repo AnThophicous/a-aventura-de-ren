@@ -2,6 +2,7 @@ mod bag;
 mod camera;
 mod effects;
 mod hud;
+mod milking;
 mod pause;
 mod regions;
 mod scene;
@@ -10,12 +11,13 @@ use std::ops::Range;
 
 use crate::application::ports::Library;
 use crate::application::world_opening::{OpenedWorld, WorldOrigin, WorldSource};
+use crate::domain::animals::Species;
 use crate::domain::game::{Chore, Game, Happening};
 use crate::domain::geometry::{Point, TILE_SIZE, TilePos};
 use crate::domain::inventory::HOTBAR;
 use crate::domain::items::Item;
 use crate::domain::ren::{Facing, Gait, Stride};
-use crate::domain::world::WorldMap;
+use crate::domain::world::{Feature, WorldMap};
 
 use super::title::Title;
 use super::{Flow, Screen};
@@ -29,6 +31,7 @@ use bag::Bag;
 use camera::Camera;
 use effects::{Burst, Effects};
 use hud::Hud;
+use milking::{Milking, Outcome};
 use pause::{Choice as PauseChoice, Pause};
 use regions::{Region, RegionSign};
 use scene::{Prop, Stage};
@@ -39,6 +42,8 @@ const SEED_NOTE_RISE: i32 = 52;
 const DUST_EVERY: f32 = 0.12;
 const CANOPY_RISE: f32 = 22.0;
 const SLUMBER_SECONDS: f32 = 2.6;
+const NIGHT_FROM: f32 = 0.25;
+const RUSTLE_EVERY: f32 = 0.18;
 
 struct Task {
     chore: Chore,
@@ -59,6 +64,9 @@ impl Task {
             Chore::Eat => 0.9,
             Chore::OpenGate | Chore::CloseGate => 0.2,
             Chore::PickUp | Chore::Sleep => 0.25,
+            Chore::Pet(_) => 0.45,
+            Chore::Feed(_) | Chore::FeedChickens => 0.5,
+            Chore::Milk(_) | Chore::CollectEggs => 0.3,
         };
         Task {
             chore,
@@ -85,6 +93,7 @@ pub struct Journey {
     effects: Effects,
     hud: Hud,
     bag: Option<Bag>,
+    milking: Option<Milking>,
     task: Option<Task>,
     seconds: f32,
     seconds_walking: f32,
@@ -113,6 +122,7 @@ impl Journey {
             effects: Effects::new(),
             hud: Hud::new(),
             bag: None,
+            milking: None,
             task: None,
             seconds: 0.0,
             seconds_walking: 0.0,
@@ -130,7 +140,10 @@ impl Journey {
             self.hud
                 .toast(format!("Dia {}", self.game.calendar.day()), None);
         }
+        self.celebrate_missions();
         self.effects.step(seconds);
+        let is_night = self.game.calendar.darkness() > NIGHT_FROM;
+        self.effects.stir_critters(seconds, self.view(), is_night);
         for slot in self.effects.take_landed() {
             self.hud.pop(slot);
         }
@@ -184,22 +197,22 @@ impl Journey {
         };
         stage.decorate_ground(canvas);
         let mut props = stage.gather();
+        props.extend(self.animal_props(art));
         props.push(self.ren_prop(art, feet));
         if let Some(tool) = self.tool_prop(art, feet) {
             props.push(tool);
         }
         scene::paint(canvas, props, view);
         self.effects.draw_particles(canvas, view);
-        let head = (
-            feet.x.round() as i32 - view.0,
-            (feet.y - CANOPY_RISE).round() as i32 - view.1 - 12,
-        );
-        self.effects.draw_hearts(canvas, art, head);
-        if self.task.is_none() && self.bag.is_none() {
-            let ahead = self.game.ren.facing_tile();
-            if let Some(chore) = self.game.chore_at(ahead) {
-                hud::draw_hint(canvas, art, chore, ahead, view, self.seconds);
-            }
+        self.effects.draw_hearts(canvas, art, view);
+        let is_free = self.task.is_none() && self.bag.is_none() && self.milking.is_none();
+        if let Some(chore) = self.game.chore_ahead().filter(|_| is_free) {
+            let above = self.hint_spot(chore);
+            let spot = (
+                above.x.round() as i32 - view.0,
+                above.y.round() as i32 - view.1,
+            );
+            hud::draw_hint(canvas, art, chore, spot, self.seconds);
         }
         self.regions.draw(canvas, art);
         self.hud.draw(canvas, art, &self.game);
@@ -207,6 +220,9 @@ impl Journey {
         self.draw_seed_note(canvas, art);
         if let Some(bag) = &self.bag {
             bag.draw(canvas, art, &self.game.inventory);
+        }
+        if let Some(milking) = &self.milking {
+            milking.draw(canvas, art);
         }
         if let Some(pause) = &self.pause {
             pause.draw(canvas, art, self.seconds);
@@ -234,6 +250,23 @@ impl Journey {
     }
 
     fn step_overlays(&mut self, controls: &mut Controls, seconds: f32) -> Option<Flow> {
+        if let Some(milking) = &mut self.milking {
+            let outcome = milking.step(controls, seconds);
+            let cow = milking.cow;
+            match outcome {
+                Outcome::Going => {}
+                Outcome::GaveUp => self.milking = None,
+                Outcome::Filled => {
+                    self.milking = None;
+                    let at = self.game.ren.facing_tile();
+                    let happening = self.game.perform(Chore::Milk(cow), at);
+                    self.react(Chore::Milk(cow), at, happening);
+                }
+            }
+            self.effects.step(seconds);
+            self.hud.step(seconds);
+            return Some(Flow::Stay);
+        }
         if let Some(elapsed) = &mut self.slumber {
             let before = *elapsed;
             *elapsed += seconds;
@@ -242,7 +275,7 @@ impl Journey {
             if before < half && after >= half {
                 let doorstep = self.game.ren.facing_tile();
                 let happening = self.game.perform(Chore::Sleep, doorstep);
-                self.react(doorstep, happening);
+                self.react(Chore::Sleep, doorstep, happening);
             }
             if after >= SLUMBER_SECONDS {
                 self.slumber = None;
@@ -279,6 +312,7 @@ impl Journey {
             Gait::Walking | Gait::Trotting => self.seconds_walking + seconds,
         };
         let feet = self.game.ren.position();
+        self.rustle(feet, seconds);
         if self.game.ren.gait() == Gait::Trotting {
             self.dust_clock += seconds;
             if self.dust_clock > DUST_EVERY {
@@ -306,11 +340,18 @@ impl Journey {
             return;
         }
         let at = self.game.ren.facing_tile();
-        let Some(chore) = self.game.chore_at(at) else {
+        let Some(chore) = self.game.chore_ahead() else {
             return;
         };
         if chore == Chore::Sleep {
             self.slumber = Some(0.0);
+            return;
+        }
+        if let Chore::Milk(cow) = chore {
+            if pressed {
+                let name = self.game.herd.animals()[cow].name;
+                self.milking = Some(Milking::start(cow, name));
+            }
             return;
         }
         let repeats = matches!(
@@ -321,11 +362,11 @@ impl Journey {
             return;
         }
         let happening = self.game.perform(chore, at);
-        self.react(at, happening);
+        self.react(chore, at, happening);
         self.task = Some(Task::new(chore));
     }
 
-    fn react(&mut self, at: TilePos, happening: Happening) {
+    fn react(&mut self, chore: Chore, at: TilePos, happening: Happening) {
         let spot = at.center();
         let canopy = Point::new(spot.x, spot.y - CANOPY_RISE);
         match happening {
@@ -374,7 +415,30 @@ impl Journey {
                 let mouth = self.game.ren.position();
                 self.effects
                     .burst(Burst::Crumbs, Point::new(mouth.x, mouth.y - 4.0), 8);
-                self.effects.cheer();
+                self.effects
+                    .cheer(Point::new(mouth.x, mouth.y - CANOPY_RISE - 12.0));
+            }
+            Happening::Petted { species, first } => {
+                self.effects.cheer(self.hint_spot(chore));
+                if first {
+                    self.hud
+                        .toast(gratitude(species, self.animal_name(chore)), None);
+                }
+            }
+            Happening::Fed(Species::Chicken) => {
+                self.effects
+                    .burst(Burst::Grain, self.game.ren.facing_point(), 14);
+                self.hud.toast("As galinhas vieram comer", Some(Item::Corn));
+            }
+            Happening::Fed(_) => {
+                self.effects.cheer(self.hint_spot(chore));
+                let name = self.animal_name(chore);
+                self.hud
+                    .toast(format!("{name} tomou o leite todinho"), Some(Item::Milk));
+            }
+            Happening::Milked => {
+                self.effects.burst(Burst::Splash, spot, 6);
+                self.collect(Item::Milk, 1, spot);
             }
             Happening::BagFull => self.hud.toast("A bolsa está cheia", None),
             Happening::Slept => {
@@ -392,6 +456,80 @@ impl Journey {
                 Some(Item::WateringCan),
             ),
         }
+    }
+
+    fn celebrate_missions(&mut self) {
+        for mission in self.game.take_accomplished() {
+            self.hud
+                .toast(format!("Missão cumprida: {}", mission.describe()), None);
+            let (item, count) = mission.reward;
+            let feet = self.game.ren.position();
+            self.effects
+                .burst(Burst::Sparkles, Point::new(feet.x, feet.y - 20.0), 18);
+            self.collect(item, count, Point::new(feet.x, feet.y - 20.0));
+        }
+    }
+
+    fn rustle(&mut self, feet: Point, seconds: f32) {
+        if self.game.ren.gait() == Gait::Standing {
+            return;
+        }
+        let burst = match self.game.world().tile(feet.tile()).feature() {
+            Feature::TallGrass => Burst::Leaves,
+            Feature::Flowers => Burst::Petals,
+            _ => return,
+        };
+        self.dust_clock += seconds;
+        if self.dust_clock > RUSTLE_EVERY {
+            self.dust_clock = 0.0;
+            self.effects.burst(burst, feet, 2);
+        }
+    }
+
+    fn animal_name(&self, chore: Chore) -> &'static str {
+        match chore {
+            Chore::Pet(index) | Chore::Feed(index) | Chore::Milk(index) => {
+                self.game.herd.animals()[index].name
+            }
+            _ => "",
+        }
+    }
+
+    fn hint_spot(&self, chore: Chore) -> Point {
+        match chore {
+            Chore::Pet(index) | Chore::Feed(index) | Chore::Milk(index) => {
+                let animal = &self.game.herd.animals()[index];
+                let at = animal.position();
+                Point::new(at.x, at.y - height_of(animal.species))
+            }
+            Chore::FeedChickens => {
+                let front = self.game.ren.facing_point();
+                Point::new(front.x, front.y - 12.0)
+            }
+            _ => {
+                let tile = self.game.ren.facing_tile();
+                Point::new(
+                    (tile.x * TILE_SIZE + TILE_SIZE / 2) as f32,
+                    (tile.y * TILE_SIZE) as f32,
+                )
+            }
+        }
+    }
+
+    fn animal_props<'a>(&self, art: &'a Art) -> Vec<Prop<'a>> {
+        self.game
+            .herd
+            .animals()
+            .iter()
+            .map(|animal| {
+                let sprite = art
+                    .animals
+                    .frame(animal.species, animal.is_moving(), self.seconds);
+                let at = animal.position();
+                let foot = (at.x.round() as i32, at.y.round() as i32);
+                Prop::standing(sprite, foot, animal.facing_left())
+            })
+            .collect()
     }
 
     fn collect(&mut self, item: Item, count: u16, from: Point) {
@@ -468,6 +606,24 @@ impl Journey {
         canvas.shade_rect(left - 6, top + 1, width + 12, 14);
         art.font
             .draw(canvas, &self.seed_note, (left, top), Ink::Paper);
+    }
+}
+
+fn height_of(species: Species) -> f32 {
+    match species {
+        Species::Cow => 24.0,
+        Species::Dog => 16.0,
+        Species::Cat => 14.0,
+        Species::Chicken => 12.0,
+    }
+}
+
+fn gratitude(species: Species, name: &str) -> String {
+    match species {
+        Species::Cat => format!("{name} ronronou"),
+        Species::Dog => format!("{name} abanou o rabo"),
+        Species::Chicken => "A galinha cacarejou".to_owned(),
+        Species::Cow => format!("{name} mugiu feliz"),
     }
 }
 

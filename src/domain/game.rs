@@ -1,10 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
+use super::animals::{Herd, Species};
 use super::calendar::Calendar;
 use super::garden::{CropKind, Garden, Plot, Stage};
+use super::generation::farm_pens;
 use super::geometry::TilePos;
 use super::inventory::Inventory;
 use super::items::Item;
+use super::missions::{Board, Deed, Mission};
 use super::progress::Progress;
 use super::random::{mix, unit_at};
 use super::ren::{Ren, Stride};
@@ -13,6 +16,8 @@ use super::world::{Feature, Ground, LandmarkKind, Tile, TreasureKind, WorldMap};
 const CAN_CAPACITY: u8 = 12;
 const DIG_STROKES: u8 = 3;
 const FIELD_WHEAT: [(Item, u16); 2] = [(Item::Wheat, 1), (Item::WheatSeeds, 1)];
+const ANIMAL_REACH: f32 = 13.0;
+const GRAINS: [Item; 4] = [Item::Corn, Item::Wheat, Item::CornSeeds, Item::WheatSeeds];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chore {
@@ -29,6 +34,11 @@ pub enum Chore {
     Dig,
     Eat,
     Sleep,
+    Pet(usize),
+    Feed(usize),
+    FeedChickens,
+    Milk(usize),
+    CollectEggs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +58,9 @@ pub enum Happening {
     BagFull,
     CanEmpty,
     Slept,
+    Petted { species: Species, first: bool },
+    Fed(Species),
+    Milked,
 }
 
 pub struct Game {
@@ -57,23 +70,34 @@ pub struct Game {
     pub calendar: Calendar,
     pub garden: Garden,
     pub found: Vec<(TilePos, TreasureKind)>,
+    pub herd: Herd,
+    pub board: Board,
     water_left: u8,
+    eggs: u8,
     wear: HashMap<TilePos, u8>,
     holes: HashSet<TilePos>,
+    accomplished: Vec<Mission>,
+    owed: Vec<(Item, u16)>,
 }
 
 impl Game {
     pub fn begin(world: WorldMap) -> Game {
+        let seed = world.seed();
         Game {
             ren: Ren::standing_at(world.doorstep().center()),
+            herd: Herd::settle(farm_pens(), seed.stream("bichos")),
+            board: Board::for_day(seed.stream("missoes"), 1),
             world,
             inventory: Inventory::starting(),
             calendar: Calendar::first_morning(),
             garden: Garden::default(),
             found: Vec::new(),
             water_left: CAN_CAPACITY,
+            eggs: 0,
             wear: HashMap::new(),
             holes: HashSet::new(),
+            accomplished: Vec::new(),
+            owed: Vec::new(),
         }
     }
 
@@ -84,16 +108,26 @@ impl Game {
         for (at, _) in &progress.findings {
             world.take_treasure(*at);
         }
+        let seed = world.seed();
+        let mut herd = Herd::settle(farm_pens(), seed.stream("bichos"));
+        herd.restore_cares(&progress.cares);
+        let mut board = Board::for_day(seed.stream("missoes"), progress.day.max(1));
+        board.restore_tallies(&progress.tallies);
         Game {
             ren: Ren::resume(progress.feet, progress.facing),
+            herd,
+            board,
             world,
             inventory: Inventory::restore(progress.slots, progress.selected),
             calendar: Calendar::at(progress.day, progress.minute as f32),
             garden: Garden::restore(progress.plots),
             found: progress.findings,
             water_left: progress.water.min(CAN_CAPACITY),
+            eggs: progress.eggs,
             wear: HashMap::new(),
             holes: progress.holes.into_iter().collect(),
+            accomplished: Vec::new(),
+            owed: Vec::new(),
         }
     }
 
@@ -114,7 +148,14 @@ impl Game {
             plots,
             findings: self.found.clone(),
             holes,
+            eggs: self.eggs,
+            cares: self.herd.cares(),
+            tallies: self.board.tallies(),
         }
+    }
+
+    pub fn take_accomplished(&mut self) -> Vec<Mission> {
+        std::mem::take(&mut self.accomplished)
     }
 
     pub fn world(&self) -> &WorldMap {
@@ -134,6 +175,8 @@ impl Game {
     }
 
     pub fn pass_time(&mut self, seconds: f32) -> bool {
+        self.herd.step(seconds, self.ren.position(), &self.world);
+        self.pay_what_is_owed();
         let is_new_day = self.calendar.advance(seconds);
         if is_new_day {
             self.start_new_day();
@@ -141,10 +184,52 @@ impl Game {
         is_new_day
     }
 
+    pub fn chore_ahead(&self) -> Option<Chore> {
+        let front = self.ren.facing_point();
+        self.herd
+            .near(front, ANIMAL_REACH)
+            .map(|index| self.animal_chore(index))
+            .or_else(|| self.chore_at(self.ren.facing_tile()))
+    }
+
+    fn animal_chore(&self, index: usize) -> Chore {
+        let animal = &self.herd.animals()[index];
+        let held = self.inventory.held();
+        let holds_grain = held.is_some_and(|item| GRAINS.contains(&item));
+        match animal.species {
+            Species::Cat if held == Some(Item::Milk) && !animal.care.fed => Chore::Feed(index),
+            Species::Chicken if holds_grain && !animal.care.fed => Chore::FeedChickens,
+            Species::Cow if !animal.care.milked => Chore::Milk(index),
+            _ => Chore::Pet(index),
+        }
+    }
+
     fn start_new_day(&mut self) {
+        let laid = self.herd.count_fed(Species::Chicken) as u8;
+        self.eggs = self.eggs.saturating_add(laid);
+        self.herd.new_day();
+        self.board = Board::for_day(self.world.seed().stream("missoes"), self.calendar.day());
         self.garden.new_day();
         self.holes.clear();
         self.wear.clear();
+    }
+
+    fn record(&mut self, deed: Deed) {
+        for mission in self.board.record(deed) {
+            self.owed.push(mission.reward);
+            self.accomplished.push(mission);
+        }
+        self.pay_what_is_owed();
+    }
+
+    fn pay_what_is_owed(&mut self) {
+        let owed = std::mem::take(&mut self.owed);
+        for (item, count) in owed {
+            let left = self.inventory.add(item, count);
+            if left > 0 {
+                self.owed.push((item, left));
+            }
+        }
     }
 
     pub fn chore_at(&self, at: TilePos) -> Option<Chore> {
@@ -158,12 +243,10 @@ impl Game {
         if self.world.treasure_at(at).is_some() {
             return Some(Chore::PickUp);
         }
-        let is_home = self
-            .world
-            .building_at(at)
-            .is_some_and(|building| building.kind == LandmarkKind::Farmhouse);
-        if is_home {
-            return Some(Chore::Sleep);
+        match self.world.building_at(at).map(|building| building.kind) {
+            Some(LandmarkKind::Farmhouse) => return Some(Chore::Sleep),
+            Some(LandmarkKind::ChickenCoop) if self.eggs > 0 => return Some(Chore::CollectEggs),
+            _ => {}
         }
         if self
             .garden
@@ -180,6 +263,14 @@ impl Game {
     }
 
     pub fn perform(&mut self, chore: Chore, at: TilePos) -> Happening {
+        let happening = self.carry_out(chore, at);
+        if let Some(deed) = deed_of(&happening) {
+            self.record(deed);
+        }
+        happening
+    }
+
+    fn carry_out(&mut self, chore: Chore, at: TilePos) -> Happening {
         match chore {
             Chore::OpenGate => self.swing_gate(at, Feature::OpenGate),
             Chore::CloseGate => self.swing_gate(at, Feature::Gate),
@@ -211,6 +302,42 @@ impl Game {
                     self.start_new_day();
                 }
                 Happening::Slept
+            }
+            Chore::Pet(index) => {
+                let animal = self.herd.animal_mut(index);
+                let first = !animal.care.petted;
+                animal.care.petted = true;
+                Happening::Petted {
+                    species: animal.species,
+                    first,
+                }
+            }
+            Chore::Feed(index) => {
+                self.inventory.use_held();
+                let animal = self.herd.animal_mut(index);
+                animal.care.fed = true;
+                Happening::Fed(animal.species)
+            }
+            Chore::FeedChickens => {
+                self.inventory.use_held();
+                self.herd.feed(Species::Chicken);
+                self.herd.call(Species::Chicken, self.ren.facing_point());
+                Happening::Fed(Species::Chicken)
+            }
+            Chore::Milk(index) => {
+                if !self.inventory.has_room_for(Item::Milk) {
+                    return Happening::BagFull;
+                }
+                self.herd.animal_mut(index).care.milked = true;
+                self.inventory.add(Item::Milk, 1);
+                Happening::Milked
+            }
+            Chore::CollectEggs => {
+                if !self.inventory.has_room_for(Item::Egg) {
+                    return Happening::BagFull;
+                }
+                let eggs = std::mem::take(&mut self.eggs);
+                self.carry(&[(Item::Egg, u16::from(eggs))])
             }
         }
     }
@@ -395,6 +522,22 @@ impl Game {
             .or_else(|| Tile::compose(ground, Feature::Empty))
             .expect("todo chão existe sem objeto em cima");
         self.world.alter(at, tile);
+    }
+}
+
+fn deed_of(happening: &Happening) -> Option<Deed> {
+    match happening {
+        Happening::Watered => Some(Deed::Watered),
+        Happening::Felled { .. } => Some(Deed::Chopped),
+        Happening::Unearthed(_) => Some(Deed::Dug),
+        Happening::Harvested(gains) if !gains.is_empty() => Some(Deed::Harvested),
+        Happening::Sowed => Some(Deed::Sowed),
+        Happening::Found(_) => Some(Deed::Found),
+        Happening::Ate => Some(Deed::Ate),
+        Happening::Milked => Some(Deed::Milked),
+        Happening::Fed(Species::Chicken) => Some(Deed::FedChickens),
+        Happening::Petted { first: true, .. } => Some(Deed::PettedAnimal),
+        _ => None,
     }
 }
 

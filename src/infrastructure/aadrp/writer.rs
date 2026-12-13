@@ -3,9 +3,9 @@ use std::fmt::Write;
 use crate::domain::progress::Progress;
 
 use super::{
-    BAG_SECTION, CHANGES_SECTION, DAY_KEY, DRY, EMPTY_PLOT, FACINGS, FINDINGS_SECTION,
-    GARDEN_SECTION, HAND_KEY, HOLES_SECTION, MAGIC, NOTE_MARK, REN_KEY, TIME_KEY, VERSION,
-    WATER_KEY, WET,
+    ANIMALS_SECTION, BAG_SECTION, CHANGES_SECTION, DAY_KEY, DRY, EGGS_KEY, EMPTY_PLOT, FACINGS,
+    FED, FINDINGS_SECTION, GARDEN_SECTION, HAND_KEY, HOLES_SECTION, MAGIC, MILKED,
+    MISSIONS_SECTION, NOTE_MARK, PETTED, REN_KEY, TIME_KEY, VERSION, WATER_KEY, WET,
 };
 
 const NOTES: [&str; 2] = [
@@ -37,6 +37,7 @@ pub fn write_progress(progress: &Progress) -> String {
     );
     let _ = writeln!(text, "{WATER_KEY}: {}", progress.water);
     let _ = writeln!(text, "{HAND_KEY}: {}", progress.selected + 1);
+    let _ = writeln!(text, "{EGGS_KEY}: {}", progress.eggs);
     let _ = writeln!(text, "\n[{BAG_SECTION}]");
     for (index, stack) in progress.slots.iter().enumerate() {
         if let Some(stack) = stack {
@@ -62,6 +63,25 @@ pub fn write_progress(progress: &Progress) -> String {
     let _ = writeln!(text, "\n[{HOLES_SECTION}]");
     for at in &progress.holes {
         let _ = writeln!(text, "{} {}", at.x, at.y);
+    }
+    let _ = writeln!(text, "\n[{ANIMALS_SECTION}]");
+    for (index, care) in progress.cares.iter().enumerate() {
+        let marks: Vec<&str> = [
+            (care.petted, PETTED),
+            (care.fed, FED),
+            (care.milked, MILKED),
+        ]
+        .into_iter()
+        .filter(|(given, _)| *given)
+        .map(|(_, word)| word)
+        .collect();
+        if !marks.is_empty() {
+            let _ = writeln!(text, "{} {}", index + 1, marks.join(" "));
+        }
+    }
+    let _ = writeln!(text, "\n[{MISSIONS_SECTION}]");
+    for (index, done) in progress.tallies.iter().enumerate() {
+        let _ = writeln!(text, "{} {done}", index + 1);
     }
     text
 }

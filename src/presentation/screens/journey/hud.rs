@@ -1,5 +1,4 @@
 use crate::domain::game::{Chore, Game};
-use crate::domain::geometry::{TILE_SIZE, TilePos};
 use crate::domain::inventory::{HOTBAR, Stack};
 use crate::domain::items::Item;
 use crate::presentation::art::{Art, ICON_SIZE};
@@ -17,6 +16,7 @@ const TOAST_LIMIT: usize = 4;
 const TOAST_HEIGHT: i32 = 15;
 const POP_SECONDS: f32 = 0.25;
 const MARGIN: i32 = 8;
+const MISSION_ROW: i32 = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SlotLook {
@@ -73,9 +73,9 @@ impl Hud {
 
     pub fn draw(&self, canvas: &mut Image, art: &Art, game: &Game) {
         let selected = game.inventory.selected_index();
-        for index in 0..HOTBAR {
+        for (index, pop) in self.pops.iter().enumerate() {
             let (x, y) = slot_corner(index);
-            let lift = if index == selected { 2 } else { 0 } + (self.pops[index] * 12.0) as i32;
+            let lift = if index == selected { 2 } else { 0 } + (pop * 12.0) as i32;
             let look = if index == selected {
                 SlotLook::Chosen
             } else {
@@ -87,6 +87,7 @@ impl Hud {
             draw_water(canvas, game.water_left(), slot_corner(selected));
         }
         draw_clock(canvas, art, game);
+        draw_missions(canvas, art, game);
         self.draw_toasts(canvas, art);
     }
 
@@ -162,19 +163,12 @@ pub fn draw_slot(
     }
 }
 
-pub fn draw_hint(
-    canvas: &mut Image,
-    art: &Art,
-    chore: Chore,
-    tile: TilePos,
-    view: (i32, i32),
-    seconds: f32,
-) {
+pub fn draw_hint(canvas: &mut Image, art: &Art, chore: Chore, above: (i32, i32), seconds: f32) {
     let label = chore_label(chore);
     let width = art.font.width_of(label) + 14;
     let bob = ((seconds * 4.0).sin() * 1.2) as i32;
-    let x = tile.x * TILE_SIZE + TILE_SIZE / 2 - view.0 - width / 2;
-    let y = tile.y * TILE_SIZE - view.1 - 14 + bob;
+    let x = above.0 - width / 2;
+    let y = above.1 - 14 + bob;
     canvas.shade_rect(x, y, width, 12);
     canvas.fill_rect(x + 2, y + 2, 8, 8, Ink::Paper);
     art.font.draw(canvas, "F", (x + 4, y - 2), Ink::Outline);
@@ -195,6 +189,11 @@ fn chore_label(chore: Chore) -> &'static str {
         Chore::Dig => "Cavar",
         Chore::Eat => "Comer",
         Chore::Sleep => "Dormir",
+        Chore::Pet(_) => "Carinho",
+        Chore::Feed(_) => "Dar leite",
+        Chore::FeedChickens => "Dar grãos",
+        Chore::Milk(_) => "Ordenhar",
+        Chore::CollectEggs => "Pegar ovos",
     }
 }
 
@@ -205,6 +204,42 @@ fn draw_water(canvas: &mut Image, water: (u8, u8), slot: (i32, i32)) {
         let x = slot.0 + 1 + i32::from(drop) * 3 / 2;
         let ink = if drop < left { Ink::Water4 } else { Ink::Dusk };
         canvas.fill_rect(x, top, 1, 3, ink);
+    }
+}
+
+fn draw_missions(canvas: &mut Image, art: &Art, game: &Game) {
+    let missions = game.board.missions();
+    let lines: Vec<String> = missions
+        .iter()
+        .map(|mission| {
+            format!(
+                "{} ({}/{})",
+                mission.describe(),
+                mission.done,
+                mission.times
+            )
+        })
+        .collect();
+    let width = lines
+        .iter()
+        .map(|line| art.font.width_of(line))
+        .max()
+        .unwrap_or(0)
+        + 18;
+    let height = MISSION_ROW * lines.len() as i32 + 16;
+    canvas.shade_rect(MARGIN - 4, 4, width, height);
+    art.font.draw(canvas, "Hoje", (MARGIN, 1), Ink::Sun2);
+    for (row, (mission, line)) in missions.iter().zip(&lines).enumerate() {
+        let y = 15 + row as i32 * MISSION_ROW;
+        canvas.fill_rect(MARGIN, y + 5, 7, 7, Ink::Paper);
+        canvas.fill_rect(MARGIN + 1, y + 6, 5, 5, Ink::Outline);
+        let ink = if mission.is_complete() {
+            canvas.fill_rect(MARGIN + 2, y + 7, 3, 3, Ink::Leaf4);
+            Ink::Leaf4
+        } else {
+            Ink::Paper
+        };
+        art.font.draw(canvas, line, (MARGIN + 11, y + 1), ink);
     }
 }
 

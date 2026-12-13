@@ -1,3 +1,4 @@
+use crate::domain::animals::{Pen, Pens};
 use crate::domain::geometry::TilePos;
 use crate::domain::world::{
     Feature, Ground, Landmark, LandmarkKind, Treasure, TreasureKind, WORLD_SIZE,
@@ -125,6 +126,15 @@ pub fn build(terrain: &mut Terrain) -> Vec<Landmark> {
     let landmarks = landmarks();
     claim(terrain, &landmarks);
     landmarks
+}
+
+pub fn pens() -> Pens {
+    let pen = |area: Area| Pen::new(at((area.x, area.y)), (area.width, area.height));
+    Pens {
+        yard: pen(YARD.inner()),
+        coop: pen(CHICKEN_RUN.inner()),
+        pasture: pen(PASTURE.inner()),
+    }
 }
 
 pub fn contains(at: TilePos) -> bool {

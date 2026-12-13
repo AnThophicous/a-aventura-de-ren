@@ -1,3 +1,4 @@
+pub mod animals;
 pub mod calendar;
 pub mod game;
 pub mod garden;
@@ -6,6 +7,7 @@ pub mod geometry;
 pub mod grid;
 pub mod inventory;
 pub mod items;
+pub mod missions;
 pub mod noise;
 pub mod progress;
 pub mod random;

@@ -204,6 +204,23 @@ fn paint_item(item: Item) -> Image {
             }
             canvas.fill_rect(5, 2, 1, 4, Ink::Snow);
         }
+        Item::Milk => {
+            canvas.fill_rect(4, 4, 5, 7, Ink::Snow);
+            canvas.fill_rect(7, 4, 2, 7, Ink::Mist);
+            canvas.fill_rect(5, 1, 3, 3, Ink::Snow);
+            canvas.fill_rect(5, 1, 3, 1, Ink::Trim1);
+            canvas.fill_rect(4, 7, 5, 2, Ink::Trim1);
+        }
+        Item::Egg => {
+            brush::blob(
+                canvas,
+                (6.0, 6.5),
+                (3.4, 4.4),
+                &[Ink::Cream0, Ink::Cream1, Ink::Paper],
+                Grain::SMOOTH,
+            );
+            canvas.paint(5, 4, Ink::Snow);
+        }
     }
     brush::outline(&mut image);
     image
