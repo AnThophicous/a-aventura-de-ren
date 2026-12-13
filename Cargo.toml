@@ -2,7 +2,7 @@
 name = "a-aventura-de-ren"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Exploração tranquila pelo mundo de Ren, um garotinho de dez anos que mora numa fazenda com os tios."
 license = "GPL-3.0-or-later"
 readme = "README.md"
