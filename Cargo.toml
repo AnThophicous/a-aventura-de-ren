@@ -1,0 +1,24 @@
+[package]
+name = "a-aventura-de-ren"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Exploração tranquila pelo mundo de Ren, um garotinho de dez anos que mora numa fazenda com os tios."
+license = "GPL-3.0-or-later"
+readme = "README.md"
+categories = ["games"]
+publish = false
+
+[dependencies]
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
