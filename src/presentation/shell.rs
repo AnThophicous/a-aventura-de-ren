@@ -16,10 +16,8 @@ use super::image::Image;
 use super::palette::color_table;
 use super::screens::{Flow, Screen};
 
-pub const STEP_SECONDS: f32 = 1.0 / 60.0;
-
-const STEP: Duration = Duration::from_nanos(16_666_667);
-const MOST_STEPS_PER_FRAME: u32 = 6;
+const FRAME: Duration = Duration::from_nanos(16_666_667);
+const LONGEST_FRAME_SECONDS: f32 = 0.05;
 
 pub fn run(source: Result<WorldSource, ArchiveError>) -> Result<(), String> {
     let event_loop = EventLoop::new()
@@ -80,14 +78,13 @@ impl Shell {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         self.frame_requested = false;
-        for _ in 0..self.clock.steps_due() {
-            match self.screen.step(&mut self.controls) {
-                Flow::Stay => {}
-                Flow::Go(next) => self.screen = next,
-                Flow::Quit => return event_loop.exit(),
-            }
-            self.controls.forget_presses();
+        let seconds = self.clock.lap();
+        match self.screen.step(&mut self.controls, seconds) {
+            Flow::Stay => {}
+            Flow::Go(next) => self.screen = next,
+            Flow::Quit => return event_loop.exit(),
         }
+        self.controls.forget_presses();
         self.screen.draw(&mut self.canvas, &self.art);
         let colors = color_table(self.screen.darkness(), self.clock.seconds());
         if let Some(display) = &mut self.display
@@ -146,7 +143,6 @@ impl ApplicationHandler for Shell {
 struct Clock {
     started: Instant,
     last_frame: Instant,
-    backlog: Duration,
 }
 
 impl Clock {
@@ -155,30 +151,22 @@ impl Clock {
         Clock {
             started: now,
             last_frame: now,
-            backlog: Duration::ZERO,
         }
     }
 
-    fn steps_due(&mut self) -> u32 {
+    fn lap(&mut self) -> f32 {
         let now = Instant::now();
-        self.backlog += now - self.last_frame;
+        let seconds = (now - self.last_frame).as_secs_f32();
         self.last_frame = now;
-        let due = (self.backlog.as_nanos() / STEP.as_nanos()) as u32;
-        if due > MOST_STEPS_PER_FRAME {
-            self.backlog = Duration::ZERO;
-            return MOST_STEPS_PER_FRAME;
-        }
-        self.backlog -= STEP * due;
-        due
+        seconds.min(LONGEST_FRAME_SECONDS)
     }
 
     fn next_frame(&self) -> Instant {
-        self.last_frame + STEP.saturating_sub(self.backlog)
+        self.last_frame + FRAME
     }
 
     fn resume(&mut self) {
         self.last_frame = Instant::now();
-        self.backlog = Duration::ZERO;
     }
 
     fn seconds(&self) -> f32 {

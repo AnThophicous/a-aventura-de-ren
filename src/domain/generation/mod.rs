@@ -8,6 +8,7 @@ mod sites;
 mod terrain;
 mod treasures;
 
+use crate::domain::geometry::TilePos;
 use crate::domain::seed::Seed;
 use crate::domain::world::{WORLD_SIZE, WorldMap};
 
@@ -29,6 +30,10 @@ pub enum GenerationStage {
 
 impl GenerationStage {
     pub const COUNT: usize = 8;
+}
+
+pub fn is_on_farm(at: TilePos) -> bool {
+    farm::contains(at)
 }
 
 pub fn generate_world(seed: Seed, report: &mut dyn FnMut(GenerationStage)) -> WorldMap {

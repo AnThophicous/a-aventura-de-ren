@@ -1,8 +1,10 @@
+use std::collections::VecDeque;
+
 use crate::domain::geometry::TilePos;
 use crate::domain::grid::Grid;
 use crate::domain::noise::{CoarseField, Fractal};
 use crate::domain::seed::Seed;
-use crate::domain::world::{Feature, Ground, Tile};
+use crate::domain::world::{Feature, Ground, Tile, can_walk_on};
 
 use super::hydrology::{Water, Waters};
 use super::relief::{Relief, SEA_LEVEL};
@@ -12,6 +14,7 @@ const BEACH_REACH: u8 = 9;
 const PEAK_LEVEL: f32 = 0.985;
 const CRAG_INFLUENCE: f32 = 0.13;
 const LOWLAND_LEVEL: f32 = 0.56;
+const HIGHLAND_LEVEL: f32 = 0.8;
 const MARSH_REACH: u8 = 4;
 const MARSH_WETNESS: f32 = 0.74;
 const FOREST_WETNESS: f32 = 0.69;
@@ -46,9 +49,15 @@ impl Terrain {
             }
             .ground()
         });
+        let mut features = Grid::filled(size, size, Feature::Empty);
+        for ford in &waters.fords {
+            if grounds.get(ford.x, ford.y) == Ground::ShallowWater {
+                features.set(ford.x, ford.y, Feature::SteppingStones);
+            }
+        }
         Terrain {
             grounds,
-            features: Grid::filled(size, size, Feature::Empty),
+            features,
             reserved: Grid::filled(size, size, false),
             built: Grid::filled(size, size, false),
         }
@@ -126,11 +135,28 @@ impl Terrain {
     }
 
     pub fn is_walkable(&self, at: TilePos) -> bool {
-        let ground = self.ground(at);
-        self.contains(at)
-            && ground != Ground::DeepWater
-            && !self.is_built(at)
-            && !self.feature(at).is_obstacle()
+        self.contains(at) && !self.is_built(at) && can_walk_on(self.ground(at), self.feature(at))
+    }
+
+    pub fn reachable_from(&self, start: TilePos) -> Grid<bool> {
+        let size = self.size();
+        let mut reached = Grid::filled(size, size, false);
+        let mut frontier = VecDeque::from([start]);
+        reached.set(start.x, start.y, true);
+        while let Some(at) = frontier.pop_front() {
+            for next in [
+                at.offset(1, 0),
+                at.offset(-1, 0),
+                at.offset(0, 1),
+                at.offset(0, -1),
+            ] {
+                if self.contains(next) && !reached.get(next.x, next.y) && self.is_walkable(next) {
+                    reached.set(next.x, next.y, true);
+                    frontier.push_back(next);
+                }
+            }
+        }
+        reached
     }
 
     pub fn features(&self) -> &Grid<Feature> {
@@ -185,6 +211,9 @@ impl Spot {
         let wetness = self.wetness();
         if self.is_marsh(wetness) {
             return Ground::Marsh;
+        }
+        if self.elevation > HIGHLAND_LEVEL {
+            return Ground::Highland;
         }
         let local_wetness = wetness + (self.patch - 0.5) * PATCH_INFLUENCE;
         if local_wetness > FOREST_WETNESS {

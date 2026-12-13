@@ -12,7 +12,6 @@ use crate::presentation::art::Art;
 use crate::presentation::display::SCREEN_WIDTH;
 use crate::presentation::image::Image;
 use crate::presentation::palette::Ink;
-use crate::presentation::shell::STEP_SECONDS;
 
 const TITLE: &str = "A Aventura de Ren!";
 const OPENING_PHRASE: &str = "Abrindo o mundo…";
@@ -58,9 +57,9 @@ impl Loading {
         }
     }
 
-    pub fn step(&mut self) -> Flow {
-        self.seconds += STEP_SECONDS;
-        self.grow_sprouts();
+    pub fn step(&mut self, seconds: f32) -> Flow {
+        self.seconds += seconds;
+        self.grow_sprouts(seconds);
         loop {
             match self.progress.try_recv() {
                 Ok(Progress::Reached(stage)) => self.stage = Some(stage),
@@ -115,7 +114,7 @@ impl Loading {
             .draw(canvas, phrase, (phrase_left, PHRASE_TOP), Ink::Mist);
     }
 
-    fn grow_sprouts(&mut self) {
+    fn grow_sprouts(&mut self, seconds: f32) {
         let finished = self.stage.map_or(0, |stage| stage as usize);
         for (index, growth) in self.growth.iter_mut().enumerate() {
             let target = match index.cmp(&finished) {
@@ -123,7 +122,7 @@ impl Loading {
                 std::cmp::Ordering::Equal if self.stage.is_some() => 0.55,
                 _ => 0.0,
             };
-            let reach = GROWTH_PER_SECOND * STEP_SECONDS;
+            let reach = GROWTH_PER_SECOND * seconds;
             *growth += (target - *growth).clamp(-reach, reach);
         }
     }

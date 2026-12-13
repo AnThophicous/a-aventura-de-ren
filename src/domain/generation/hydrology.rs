@@ -31,6 +31,9 @@ const RIVER_SOURCE_RADIUS: f32 = 0.85;
 const RIVER_MOUTH_RADIUS: f32 = 3.4;
 const DEEP_CORE_MARGIN: f32 = 1.2;
 const FORD_EVERY: u64 = 5;
+const FORD_OVERHANG: f32 = 2.5;
+const FORD_STEP: f32 = 0.3;
+const FORD_DEPTH: f32 = 0.9;
 const WATERFALL_DROP: f32 = 0.028;
 const WATERFALL_MIN_RADIUS: f32 = 1.2;
 const WATERFALL_LIMIT: usize = 3;
@@ -58,6 +61,8 @@ pub struct RiverSpot {
 
 pub struct Waters {
     pub water: Grid<Water>,
+    pub calm: Grid<bool>,
+    pub fords: Vec<TilePos>,
     pub distance: Grid<u8>,
     pub lakes: Vec<LakeSite>,
     pub rivers: Vec<RiverSpot>,
@@ -67,17 +72,27 @@ pub struct Waters {
 impl Waters {
     pub fn carve(seed: Seed, relief: &Relief) -> Waters {
         let basin = Basin::survey(seed, &relief.elevation);
-        let mut water = sea_and_coast(&relief.elevation);
+        let sea = sea_and_coast(&relief.elevation);
+        let mut water = sea.clone();
         let lakes = basin.fill_lakes(&relief.elevation, &mut water);
+        let calm = still_water(&water, &sea);
         let channels = basin.channels(seed);
         channels
             .iter()
             .for_each(|channel| channel.carve(&mut water));
+        let fords = channels
+            .iter()
+            .filter(|channel| channel.is_ford)
+            .filter_map(|channel| channel.crossing(&water))
+            .flatten()
+            .collect();
         let waterfalls = choose_waterfalls(&channels);
         let rivers = channels.iter().map(Channel::spot).collect();
         let distance = distance_to_water(&water);
         Waters {
             water,
+            calm,
+            fords,
             distance,
             lakes,
             rivers,
@@ -441,6 +456,38 @@ impl Channel {
         }
     }
 
+    fn crossing(&self, water: &Grid<Water>) -> Option<Vec<TilePos>> {
+        let (dx, dy) = (self.to.0 - self.from.0, self.to.1 - self.from.1);
+        let span = length(dx, dy).max(f32::EPSILON);
+        let (flow_x, flow_y) = (dx / span, dy / span);
+        let reach = self.radius + FORD_OVERHANG;
+        let mut stones: Vec<TilePos> = Vec::new();
+        let mut banks = [false, false];
+        for lane in [0.0, FORD_DEPTH] {
+            let (start_x, start_y) = (self.bend.0 + flow_x * lane, self.bend.1 + flow_y * lane);
+            let steps = (2.0 * reach / FORD_STEP) as i32;
+            for step in 0..=steps {
+                let along = -reach + step as f32 * FORD_STEP;
+                let x = (start_x - flow_y * along).floor() as i32;
+                let y = (start_y + flow_x * along).floor() as i32;
+                if !water.contains(x, y) {
+                    return None;
+                }
+                match water.get(x, y) {
+                    Water::Deep => return None,
+                    Water::Dry => banks[usize::from(along > 0.0)] = true,
+                    Water::Shallow => {
+                        let stone = TilePos::new(x, y);
+                        if !stones.contains(&stone) {
+                            stones.push(stone);
+                        }
+                    }
+                }
+            }
+        }
+        (banks == [true, true] && !stones.is_empty()).then_some(stones)
+    }
+
     fn flows_south(&self) -> bool {
         let (dx, dy) = (self.to.0 - self.from.0, self.to.1 - self.from.1);
         dy > 0.6 * length(dx, dy)
@@ -472,6 +519,12 @@ fn deepen(water: &mut Grid<Water>, x: i32, y: i32, kind: Water) {
     if current == Water::Dry || kind == Water::Deep {
         water.set(x, y, kind);
     }
+}
+
+fn still_water(water: &Grid<Water>, sea: &Grid<Water>) -> Grid<bool> {
+    let mut calm = Grid::filled(water.width(), water.height(), false);
+    calm.fill_parallel(|x, y| water.get(x, y) != Water::Dry && sea.get(x, y) == Water::Dry);
+    calm
 }
 
 fn sea_and_coast(elevation: &Grid<f32>) -> Grid<Water> {

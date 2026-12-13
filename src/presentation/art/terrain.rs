@@ -1,7 +1,7 @@
 use crate::domain::geometry::{TILE_SIZE, TilePos};
 use crate::domain::noise::lerp;
 use crate::domain::random::unit_at;
-use crate::domain::world::{Ground, WorldMap};
+use crate::domain::world::{Feature, Ground, WorldMap};
 use crate::presentation::image::Image;
 use crate::presentation::palette::{Ink, shadow_of};
 
@@ -19,6 +19,10 @@ const PATCH_PERIOD: i32 = 512;
 const PATCH_CELL: i32 = 32;
 const PATCH_DETAIL_CELL: i32 = 8;
 const LYING_LIFT: i32 = 8;
+const LIGHT_PATCH: f32 = 0.64;
+const DARK_PATCH: f32 = 0.3;
+const MARSH_POOL: f32 = 0.4;
+const BLADE_DENSITY: f32 = 0.012;
 const WARP_SALT: u64 = 0x3A2F_0001;
 const PATCH_SALT: u64 = 0x3A2F_0002;
 const DETAIL_SALT: u64 = 0xD371_1A55;
@@ -106,14 +110,16 @@ impl Terrain {
     }
 
     fn ground_at(&self, world: &WorldMap, x: i32, y: i32) -> Ground {
-        let own = world.tile(tile_of(x, y)).ground();
+        let tile = world.tile(tile_of(x, y));
+        let own = tile.ground();
         if is_straight_edged(own) {
             return own;
         }
         let (dx, dy) = self.warp
             [(y.rem_euclid(WARP_PERIOD) * WARP_PERIOD + x.rem_euclid(WARP_PERIOD)) as usize];
         let warped = world.tile(tile_of(x + dx as i32, y + dy as i32)).ground();
-        if is_straight_edged(warped) {
+        let keeps_footing = tile.feature() != Feature::Empty && warped.is_water() != own.is_water();
+        if is_straight_edged(warped) || keeps_footing {
             own
         } else {
             warped
@@ -127,74 +133,87 @@ impl Terrain {
 
     fn texture(&self, ground: Ground, spot: (i32, i32)) -> Ink {
         let (x, y) = spot;
-        let patch = self.patch(x, y) + (bayer(x, y) - 0.5) * 0.16;
-        let tone = |dark: Ink, base: Ink, light: Ink| {
-            if patch < 0.3 {
-                dark
-            } else if patch > 0.7 {
-                light
-            } else {
-                base
-            }
-        };
+        let patch = self.patch(x, y) + (bayer(x, y) - 0.5) * 0.12;
+        let tone = |base: Ink, light: Ink| if patch > LIGHT_PATCH { light } else { base };
         let detail = unit_at(DETAIL_SALT, x, y);
         let accent = unit_at(ACCENT_SALT, x, y);
-        let blade = detail < 0.05 || unit_at(DETAIL_SALT, x, y + 1) < 0.05;
+        let blade = blade_at(x, y);
         match ground {
             Ground::Grass => {
-                let base = tone(Ink::Leaf2, Ink::Leaf3, Ink::Leaf4);
-                pick(&[(blade, darker(base)), (accent < 0.01, Ink::Leaf5)], base)
+                let base = tone(Ink::Leaf3, Ink::Leaf4);
+                pick(&[(blade, darker(base)), (accent < 0.006, Ink::Leaf5)], base)
+            }
+            Ground::Highland => {
+                let base = tone(Ink::Sage2, Ink::Sage3);
+                let bloom = if detail < 0.5 { Ink::Snow } else { Ink::Lilac2 };
+                pick(
+                    &[
+                        (blade, darker(base)),
+                        (accent < 0.003, bloom),
+                        (accent < 0.008, Ink::Sage4),
+                    ],
+                    base,
+                )
             }
             Ground::GoldenGrass => {
-                let base = tone(Ink::Straw1, Ink::Straw2, Ink::Straw3);
-                pick(&[(blade, darker(base)), (accent < 0.01, Ink::Straw4)], base)
+                let base = tone(Ink::Straw2, Ink::Straw3);
+                pick(&[(blade, darker(base)), (accent < 0.008, Ink::Leaf3)], base)
             }
             Ground::ForestFloor => {
-                let base = tone(Ink::Moss0, Ink::Moss1, Ink::Moss2);
+                let base = tone(Ink::Moss1, Ink::Moss2);
+                let litter = if accent < 0.5 { Ink::Bark2 } else { Ink::Bark3 };
                 pick(
-                    &[(detail < 0.04, Ink::Bark2), (accent < 0.03, Ink::Moss3)],
+                    &[(detail < 0.035, litter), (accent < 0.02, Ink::Moss3)],
                     base,
                 )
             }
             Ground::Dirt => {
-                let base = tone(Ink::Soil2, Ink::Soil2, Ink::Soil3);
+                let base = tone(Ink::Soil2, Ink::Soil3);
                 pick(
-                    &[(detail < 0.05, Ink::Soil1), (accent < 0.03, Ink::Soil3)],
+                    &[(detail < 0.04, Ink::Soil1), (accent < 0.01, Ink::Soil4)],
                     base,
                 )
             }
             Ground::Road => {
-                let base = tone(Ink::Soil2, Ink::Soil3, Ink::Soil4);
-                pick(
-                    &[(detail < 0.06, Ink::Soil2), (accent < 0.02, Ink::Soil4)],
-                    base,
-                )
+                let base = tone(Ink::Soil3, Ink::Soil4);
+                pick(&[(detail < 0.05, Ink::Soil2)], base)
             }
             Ground::Sand => {
-                let base = tone(Ink::Sand0, Ink::Sand1, Ink::Sand2);
-                pick(
-                    &[(detail < 0.04, Ink::Sand0), (accent < 0.04, Ink::Sand2)],
-                    base,
-                )
+                let base = tone(Ink::Sand1, Ink::Sand2);
+                pick(&[(detail < 0.03, Ink::Sand0)], base)
             }
             Ground::Stone => {
-                let base = tone(Ink::Stone1, Ink::Stone2, Ink::Stone3);
+                let base = if patch < DARK_PATCH {
+                    Ink::Stone1
+                } else {
+                    tone(Ink::Stone2, Ink::Stone3)
+                };
                 pick(
-                    &[(detail < 0.06, Ink::Stone1), (accent < 0.04, Ink::Stone3)],
+                    &[(detail < 0.05, Ink::Stone1), (accent < 0.03, Ink::Stone3)],
                     base,
                 )
             }
-            Ground::Marsh if patch < 0.42 => pick(&[(accent < 0.05, Ink::Water4)], Ink::Water3),
+            Ground::Marsh if patch < MARSH_POOL => {
+                pick(&[(accent < 0.05, Ink::Water4)], Ink::Water3)
+            }
             Ground::Marsh => {
-                let base = tone(Ink::Marsh0, Ink::Marsh1, Ink::Marsh2);
+                let base = tone(Ink::Marsh1, Ink::Marsh2);
                 pick(&[(blade, Ink::Marsh0), (accent < 0.02, Ink::Leaf4)], base)
             }
             Ground::ShallowWater => {
-                let base = tone(Ink::Water3, Ink::Water4, Ink::Water4);
+                let base = if patch < DARK_PATCH {
+                    Ink::Water3
+                } else {
+                    Ink::Water4
+                };
                 glint(spot, 0.012).unwrap_or(pick(&[(accent < 0.01, Ink::Water5)], base))
             }
             Ground::DeepWater => {
-                let base = tone(Ink::Water1, Ink::Water2, Ink::Water2);
+                let base = if patch < DARK_PATCH {
+                    Ink::Water1
+                } else {
+                    Ink::Water2
+                };
                 glint(spot, 0.006).unwrap_or(pick(&[(accent < 0.008, Ink::Water3)], base))
             }
             Ground::Tilled => furrow(y, detail),
@@ -208,6 +227,11 @@ impl Terrain {
             ),
         }
     }
+}
+
+fn blade_at(x: i32, y: i32) -> bool {
+    let root = |x, y| unit_at(DETAIL_SALT, x, y) < BLADE_DENSITY;
+    root(x, y) || root(x + 1, y + 1) || root(x - 1, y + 1)
 }
 
 fn tile_of(x: i32, y: i32) -> TilePos {
@@ -233,6 +257,8 @@ fn darker(ink: Ink) -> Ink {
         Ink::Straw3 => Ink::Straw2,
         Ink::Straw2 => Ink::Straw1,
         Ink::Straw1 => Ink::Straw0,
+        Ink::Sage3 => Ink::Sage2,
+        Ink::Sage2 => Ink::Sage1,
         other => other,
     }
 }
@@ -277,7 +303,7 @@ fn rank(ground: Ground) -> u8 {
         Ground::Sand => 3,
         Ground::Road | Ground::Dirt | Ground::Tilled | Ground::Bridge => 4,
         Ground::Stone => 5,
-        Ground::Grass | Ground::GoldenGrass | Ground::ForestFloor => 6,
+        Ground::Grass | Ground::GoldenGrass | Ground::ForestFloor | Ground::Highland => 6,
         Ground::Wheat => 7,
     }
 }
@@ -384,7 +410,7 @@ fn patch_table() -> Vec<u8> {
                 PATCH_DETAIL_CELL,
                 PATCH_PERIOD / PATCH_DETAIL_CELL,
             );
-            let value = (broad * 0.75 + fine * 0.25 - 0.5) * 1.6 + 0.5;
+            let value = (broad * 0.88 + fine * 0.12 - 0.5) * 1.6 + 0.5;
             table.push((value.clamp(0.0, 1.0) * 255.0) as u8);
         }
     }

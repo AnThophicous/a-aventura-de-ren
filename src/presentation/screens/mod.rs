@@ -33,11 +33,11 @@ impl Screen {
         }
     }
 
-    pub fn step(&mut self, controls: &mut Controls) -> Flow {
+    pub fn step(&mut self, controls: &mut Controls, seconds: f32) -> Flow {
         match self {
-            Self::Loading(loading) => loading.step(),
+            Self::Loading(loading) => loading.step(seconds),
             Self::Failure(failure) => failure.step(controls),
-            Self::Journey(journey) => journey.step(controls),
+            Self::Journey(journey) => journey.step(controls, seconds),
         }
     }
 

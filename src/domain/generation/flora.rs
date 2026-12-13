@@ -4,11 +4,10 @@ use crate::domain::random::{hash_point, unit_at};
 use crate::domain::seed::Seed;
 use crate::domain::world::{Feature, Ground};
 
-use super::hydrology::{Water, Waters};
-use super::relief::{Relief, SEA_LEVEL};
+use super::hydrology::Waters;
+use super::relief::Relief;
 use super::terrain::Terrain;
 
-const ARAUCARIA_HEIGHT: f32 = 0.8;
 const IPE_ZONE: f32 = 0.76;
 const DENSE_FOREST_CHANCE: f32 = 0.88;
 const OPEN_FOREST_CHANCE: f32 = 0.45;
@@ -57,13 +56,14 @@ impl Garden {
         }
         let rolls = self.rolls(at);
         match terrain.ground(at) {
-            Ground::Grass => self.meadow(at, relief.elevation.get(at.x, at.y), &rolls),
+            Ground::Grass => self.meadow(at, &rolls),
+            Ground::Highland => self.highland(at, &rolls),
             Ground::GoldenGrass => self.savanna(at, &rolls),
             Ground::ForestFloor => self.woods(at, relief.moisture.get(at.x, at.y), waters, &rolls),
             Ground::Stone => rocks(&rolls),
             Ground::Sand => self.shore(at, waters, &rolls),
             Ground::Marsh => marsh(&rolls),
-            Ground::ShallowWater => shallows(at, relief.elevation.get(at.x, at.y), waters, &rolls),
+            Ground::ShallowWater => shallows(at, waters, &rolls),
             _ => Feature::Empty,
         }
     }
@@ -82,11 +82,11 @@ impl Garden {
         at.x == block_x * 2 + slot % 2 && at.y == block_y * 2 + slot / 2
     }
 
-    fn meadow(&self, at: TilePos, elevation: f32, rolls: &Rolls) -> Feature {
+    fn meadow(&self, at: TilePos, rolls: &Rolls) -> Feature {
         let (x, y) = (at.x as f32, at.y as f32);
         let tree_chance = 0.01 + 0.26 * smoothstep(0.58, 0.82, self.groves.sample(x, y));
         if self.is_tree_slot(at) && rolls.growth < tree_chance {
-            return self.meadow_tree(x, y, elevation, rolls.pick);
+            return self.meadow_tree(x, y, rolls.pick);
         }
         if rolls.undergrowth < 0.01 {
             return if rolls.pick < 0.25 {
@@ -115,10 +115,7 @@ impl Garden {
         Feature::Empty
     }
 
-    fn meadow_tree(&self, x: f32, y: f32, elevation: f32, pick: f32) -> Feature {
-        if elevation > ARAUCARIA_HEIGHT {
-            return Feature::Araucaria;
-        }
+    fn meadow_tree(&self, x: f32, y: f32, pick: f32) -> Feature {
         if self.ipe_zones.sample(x, y) > IPE_ZONE {
             return match pick {
                 p if p < 0.45 => Feature::YellowIpe,
@@ -133,10 +130,30 @@ impl Garden {
         }
     }
 
+    fn highland(&self, at: TilePos, rolls: &Rolls) -> Feature {
+        let (x, y) = (at.x as f32, at.y as f32);
+        let tree_chance = 0.05 + 0.32 * smoothstep(0.5, 0.8, self.groves.sample(x, y));
+        if self.is_tree_slot(at) && rolls.growth < tree_chance {
+            return Feature::Araucaria;
+        }
+        match rolls.undergrowth {
+            chance if chance < 0.012 => Feature::Bush,
+            chance if chance > 0.997 => Feature::Boulder,
+            chance if chance > 0.99 => Feature::Rock,
+            chance if chance > 0.988 => Feature::Stump,
+            chance if self.blossoms.sample(x, y) > 0.62 && chance < 0.07 => Feature::Flowers,
+            chance if self.tufts.sample(x, y) > 0.55 && chance < 0.3 => Feature::TallGrass,
+            _ => Feature::Empty,
+        }
+    }
+
     fn savanna(&self, at: TilePos, rolls: &Rolls) -> Feature {
         let (x, y) = (at.x as f32, at.y as f32);
         if self.is_tree_slot(at) && rolls.growth < 0.05 {
             return Feature::CerradoTree;
+        }
+        if rolls.undergrowth > 0.994 {
+            return Feature::TermiteMound;
         }
         if rolls.undergrowth < 0.016 {
             return Feature::Bush;
@@ -196,21 +213,9 @@ fn marsh(rolls: &Rolls) -> Feature {
     }
 }
 
-fn shallows(at: TilePos, elevation: f32, waters: &Waters, rolls: &Rolls) -> Feature {
-    if elevation < SEA_LEVEL {
-        return Feature::Empty;
-    }
-    if rolls.growth < 0.05 {
-        return Feature::LilyPad;
-    }
-    let is_near_bank = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-        .into_iter()
-        .any(|(dx, dy)| {
-            let (x, y) = (at.x + dx, at.y + dy);
-            waters.water.contains(x, y) && waters.water.get(x, y) == Water::Dry
-        });
-    if is_near_bank && rolls.undergrowth < 0.12 {
-        Feature::Cattail
+fn shallows(at: TilePos, waters: &Waters, rolls: &Rolls) -> Feature {
+    if waters.calm.get(at.x, at.y) && rolls.growth < 0.05 {
+        Feature::LilyPad
     } else {
         Feature::Empty
     }

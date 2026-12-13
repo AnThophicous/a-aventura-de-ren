@@ -1,4 +1,5 @@
 use crate::domain::geometry::TilePos;
+use crate::domain::grid::Grid;
 use crate::domain::random::Rng;
 use crate::domain::seed::Seed;
 use crate::domain::song::Song;
@@ -145,6 +146,7 @@ pub fn scatter(seed: Seed, terrain: &Terrain, landmarks: &[Landmark]) -> Vec<Tre
     let mut scatterer = Scatterer {
         rng: Rng::new(seed.stream("tesouros")),
         terrain,
+        reachable: terrain.reachable_from(farm::exit()),
         landmarks,
         placed: farm::keepsakes(),
     };
@@ -159,6 +161,7 @@ pub fn scatter(seed: Seed, terrain: &Terrain, landmarks: &[Landmark]) -> Vec<Tre
 struct Scatterer<'a> {
     rng: Rng,
     terrain: &'a Terrain,
+    reachable: Grid<bool>,
     landmarks: &'a [Landmark],
     placed: Vec<Treasure>,
 }
@@ -206,8 +209,10 @@ impl Scatterer<'_> {
     }
 
     fn accepts(&self, kind: TreasureKind, at: TilePos) -> bool {
-        let is_reachable = self.terrain.is_walkable(at)
+        let is_reachable = self.terrain.contains(at)
+            && self.reachable.get(at.x, at.y)
             && self.terrain.ground(at) != Ground::Bridge
+            && self.terrain.feature(at) != Feature::SteppingStones
             && !farm::contains(at);
         is_reachable
             && self.placed.iter().all(|other| {

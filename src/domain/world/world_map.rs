@@ -3,7 +3,7 @@ use crate::domain::grid::Grid;
 use crate::domain::seed::Seed;
 
 use super::landmark::{Landmark, LandmarkKind};
-use super::tile::{Ground, Tile};
+use super::tile::{Tile, can_walk_on};
 use super::treasure::Treasure;
 
 pub const WORLD_SIZE: i32 = 2048;
@@ -67,8 +67,7 @@ impl WorldMap {
 
     pub fn is_walkable(&self, at: TilePos) -> bool {
         let tile = self.tile(at);
-        tile.ground() != Ground::DeepWater
-            && !tile.feature().is_obstacle()
+        can_walk_on(tile.ground(), tile.feature())
             && !self.landmarks.iter().any(|landmark| landmark.occupies(at))
     }
 
@@ -80,7 +79,7 @@ impl WorldMap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::world::Feature;
+    use crate::domain::world::{Feature, Ground};
 
     fn grass_with(landmarks: Vec<Landmark>) -> WorldMap {
         let grass = Tile::compose(Ground::Grass, Feature::Empty).unwrap();

@@ -21,6 +21,9 @@ const OLIVE: [Ink; 4] = [Ink::Moss2, Ink::Moss3, Ink::Leaf3, Ink::Straw3];
 const STONE: [Ink; 4] = [Ink::Stone1, Ink::Stone2, Ink::Stone3, Ink::Stone4];
 const MEADOW_BLOSSOMS: [Ink; 5] = [Ink::Snow, Ink::Sun1, Ink::Rose1, Ink::Lilac1, Ink::Cherry];
 const CERRADO_BLOSSOMS: [Ink; 4] = [Ink::Lilac1, Ink::Sun1, Ink::Snow, Ink::Rose2];
+const HIGHLAND_BLOSSOMS: [Ink; 4] = [Ink::Snow, Ink::Lilac2, Ink::Sun2, Ink::Rose1];
+const SAGE: [Ink; 4] = [Ink::Sage0, Ink::Sage1, Ink::Sage2, Ink::Sage3];
+const TERMITE_EARTH: [Ink; 4] = [Ink::Bark1, Ink::Soil1, Ink::Roof1, Ink::Soil2];
 
 pub struct Sprite {
     pub image: Image,
@@ -87,6 +90,8 @@ enum Look {
     Mushrooms,
     Fern,
     LilyPad,
+    SteppingStones,
+    TermiteMound,
 }
 
 const MEADOW_TREE: TreeShape = TreeShape {
@@ -270,21 +275,28 @@ fn look_of(feature: Feature, ground: Ground) -> Option<(Posture, Look)> {
         Feature::Bush => standing(Look::Shrub(shrub_leaves(ground), None)),
         Feature::PitangaBush => standing(Look::Shrub(GREEN, Some(Ink::Cherry))),
         Feature::Rock => standing(Look::Pebble),
-        Feature::Boulder => standing(Look::Boulder(ground == Ground::Grass)),
+        Feature::Boulder => standing(Look::Boulder(matches!(
+            ground,
+            Ground::Grass | Ground::Highland
+        ))),
         Feature::Stump => standing(Look::Stump),
         Feature::Sunflower => standing(Look::Sunflower),
         Feature::Cattail => standing(Look::Cattail),
-        Feature::TallGrass if ground == Ground::GoldenGrass => {
-            lying(Look::Tuft(Ink::Straw1, Ink::Straw3))
-        }
-        Feature::TallGrass => lying(Look::Tuft(Ink::Leaf2, Ink::Leaf4)),
-        Feature::Flowers if ground == Ground::GoldenGrass => {
-            lying(Look::Blossoms(&CERRADO_BLOSSOMS))
-        }
-        Feature::Flowers => lying(Look::Blossoms(&MEADOW_BLOSSOMS)),
+        Feature::TallGrass => lying(match ground {
+            Ground::GoldenGrass => Look::Tuft(Ink::Straw1, Ink::Straw3),
+            Ground::Highland => Look::Tuft(Ink::Sage1, Ink::Sage3),
+            _ => Look::Tuft(Ink::Leaf2, Ink::Leaf4),
+        }),
+        Feature::Flowers => lying(Look::Blossoms(match ground {
+            Ground::GoldenGrass => &CERRADO_BLOSSOMS,
+            Ground::Highland => &HIGHLAND_BLOSSOMS,
+            _ => &MEADOW_BLOSSOMS,
+        })),
         Feature::Mushrooms => lying(Look::Mushrooms),
         Feature::Fern => lying(Look::Fern),
         Feature::LilyPad => lying(Look::LilyPad),
+        Feature::SteppingStones => lying(Look::SteppingStones),
+        Feature::TermiteMound => standing(Look::TermiteMound),
     }
 }
 
@@ -292,6 +304,7 @@ fn shrub_leaves(ground: Ground) -> [Ink; 4] {
     match ground {
         Ground::GoldenGrass => OLIVE,
         Ground::ForestFloor => FOREST_GREEN,
+        Ground::Highland => SAGE,
         _ => GREEN,
     }
 }
@@ -313,6 +326,8 @@ fn paint(look: Look, rng: &mut Rng) -> Sprite {
         Look::Mushrooms => mushrooms(rng),
         Look::Fern => fern(rng),
         Look::LilyPad => lily_pad(rng),
+        Look::SteppingStones => stepping_stones(rng),
+        Look::TermiteMound => termite_mound(rng),
     };
     if !matches!(look, Look::Tuft(..) | Look::Blossoms(_)) {
         brush::outline(&mut sprite.image);
@@ -775,14 +790,73 @@ fn cattail(rng: &mut Rng) -> Sprite {
 }
 
 fn tuft(blade: Ink, tip: Ink, rng: &mut Rng) -> Sprite {
-    let size = (14, 12);
-    let anchor = (7, 9);
+    let size = (16, 12);
+    let anchor = (8, 9);
     let mut sprite = Sprite::blank(size, anchor);
-    for _ in 0..rng.below(3) + 5 {
-        let x = rng.between(2.0, 12.0);
-        let top = (x + rng.between(-2.0, 2.0), 9.0 - rng.between(3.0, 7.0));
-        brush::line(&mut sprite.image, (x, 9.0), top, blade);
-        sprite.image.paint(top.0 as i32, top.1 as i32, tip);
+    for _ in 0..rng.below(2) + 2 {
+        let root = (rng.between(4.0, 12.0), 10.0);
+        for blade_index in 0..rng.below(2) + 3 {
+            let lean = (blade_index as f32 - 1.5) * rng.between(0.9, 1.4);
+            let height = rng.between(3.5, 6.5);
+            let top = (root.0 + lean * 1.6, root.1 - height);
+            brush::line(&mut sprite.image, root, top, blade);
+            sprite
+                .image
+                .paint(top.0.floor() as i32, top.1.floor() as i32, tip);
+        }
+    }
+    sprite
+}
+
+fn stepping_stones(rng: &mut Rng) -> Sprite {
+    let size = (18, 16);
+    let anchor = (9, 8);
+    let mut sprite = Sprite::blank(size, anchor);
+    let grain = Grain::new(rng.next_u64(), 0.4);
+    for (x, y) in [(5.5, 4.5), (12.5, 11.0)] {
+        let center = (x + rng.between(-0.8, 0.8), y + rng.between(-0.8, 0.8));
+        let foam = [Ink::Water5, Ink::Foam];
+        brush::blob(
+            &mut sprite.image,
+            (center.0, center.1 + 1.5),
+            (6.2, 3.8),
+            &foam,
+            Grain::SMOOTH,
+        );
+        brush::blob(&mut sprite.image, center, (5.8, 3.8), &STONE, grain);
+    }
+    sprite
+}
+
+fn termite_mound(rng: &mut Rng) -> Sprite {
+    let size = (20, 26);
+    let anchor = foot_of(size, 3);
+    let mut sprite = Sprite::blank(size, anchor);
+    let base = (anchor.0 as f32, anchor.1 as f32);
+    brush::shadow(&mut sprite.image, (base.0 + 1.5, base.1 + 0.5), (8.0, 2.4));
+    let grain = Grain::new(rng.next_u64(), 0.7);
+    brush::blob(
+        &mut sprite.image,
+        (base.0, base.1 - 4.0),
+        (7.5, 4.5),
+        &TERMITE_EARTH,
+        grain,
+    );
+    brush::blob(
+        &mut sprite.image,
+        (base.0 - 0.5, base.1 - 10.0),
+        (5.0, 7.0),
+        &TERMITE_EARTH,
+        grain,
+    );
+    let peak = (base.0 + rng.between(-1.5, 1.5), base.1 - 17.0);
+    brush::blob(&mut sprite.image, peak, (2.6, 3.6), &TERMITE_EARTH, grain);
+    for _ in 0..3 {
+        let hole = (
+            base.0 + rng.between(-4.0, 3.0),
+            base.1 - rng.between(3.0, 12.0),
+        );
+        sprite.image.paint(hole.0 as i32, hole.1 as i32, Ink::Bark0);
     }
     sprite
 }

@@ -15,10 +15,11 @@ pub enum Ground {
     Tilled,
     Wheat,
     Bridge,
+    Highland,
 }
 
 impl Ground {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
 
     pub fn is_water(self) -> bool {
         matches!(self, Self::DeepWater | Self::ShallowWater)
@@ -54,10 +55,12 @@ pub enum Feature {
     Mushrooms,
     Fern,
     Fence,
+    SteppingStones,
+    TermiteMound,
 }
 
 impl Feature {
-    pub const COUNT: usize = 27;
+    pub const COUNT: usize = 29;
 
     pub fn is_obstacle(self) -> bool {
         !matches!(
@@ -70,8 +73,14 @@ impl Feature {
                 | Self::LilyPad
                 | Self::Mushrooms
                 | Self::Fern
+                | Self::SteppingStones
         )
     }
+}
+
+pub fn can_walk_on(ground: Ground, feature: Feature) -> bool {
+    let is_dry = !ground.is_water() || feature == Feature::SteppingStones;
+    is_dry && !feature.is_obstacle()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,7 +100,7 @@ const fn kind(symbol: u8, name: &'static str, ground: Ground, feature: Feature) 
     }
 }
 
-pub static TILE_KINDS: [TileKind; 47] = [
+pub static TILE_KINDS: [TileKind; 57] = [
     kind(b'~', "água funda", Ground::DeepWater, Feature::Empty),
     kind(b'-', "água rasa", Ground::ShallowWater, Feature::Empty),
     kind(b':', "areia", Ground::Sand, Feature::Empty),
@@ -179,6 +188,31 @@ pub static TILE_KINDS: [TileKind; 47] = [
         Ground::GoldenGrass,
         Feature::Bush,
     ),
+    kind(b'h', "campo da serra", Ground::Highland, Feature::Empty),
+    kind(
+        b'a',
+        "araucária da serra",
+        Ground::Highland,
+        Feature::Araucaria,
+    ),
+    kind(b'u', "arbusto da serra", Ground::Highland, Feature::Bush),
+    kind(b'k', "pedra da serra", Ground::Highland, Feature::Rock),
+    kind(b'G', "rocha da serra", Ground::Highland, Feature::Boulder),
+    kind(b'i', "capim da serra", Ground::Highland, Feature::TallGrass),
+    kind(b'l', "flores da serra", Ground::Highland, Feature::Flowers),
+    kind(b'j', "toco da serra", Ground::Highland, Feature::Stump),
+    kind(
+        b'P',
+        "pedras de travessia",
+        Ground::ShallowWater,
+        Feature::SteppingStones,
+    ),
+    kind(
+        b'x',
+        "cupinzeiro",
+        Ground::GoldenGrass,
+        Feature::TermiteMound,
+    ),
 ];
 
 const NO_TILE: u8 = u8::MAX;
@@ -257,6 +291,7 @@ mod tests {
             Ground::Tilled,
             Ground::Wheat,
             Ground::Bridge,
+            Ground::Highland,
         ];
         assert_eq!(grounds.len(), Ground::COUNT);
         assert!(
@@ -264,6 +299,17 @@ mod tests {
                 .iter()
                 .all(|ground| Tile::compose(*ground, Feature::Empty).is_some())
         );
+    }
+
+    #[test]
+    fn water_is_crossed_only_on_stepping_stones() {
+        assert!(!can_walk_on(Ground::ShallowWater, Feature::Empty));
+        assert!(!can_walk_on(Ground::DeepWater, Feature::Empty));
+        assert!(!can_walk_on(Ground::ShallowWater, Feature::LilyPad));
+        assert!(can_walk_on(Ground::ShallowWater, Feature::SteppingStones));
+        assert!(can_walk_on(Ground::Bridge, Feature::Empty));
+        assert!(!can_walk_on(Ground::Grass, Feature::Tree));
+        assert!(can_walk_on(Ground::Marsh, Feature::Cattail));
     }
 
     #[test]
