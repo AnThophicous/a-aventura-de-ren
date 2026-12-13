@@ -1,9 +1,44 @@
 # A Aventura de Ren!
 
+> **Para o Rick, com carinho — amigo secreto do servidor dos programadores.**
+
 Um jogo de exploração tranquila, em pixel art e visão de cima, sobre Ren: um garotinho de
 dez anos que mora numa fazenda com os tios e quer conhecer tudo o que Deus fez.
 
+Não tem pressa, não tem inimigo, não tem fome. Tem trigal balançando com o vento, ipê florido
+na beira da estrada, vira-lata caramelo correndo atrás, galinha ciscando, vaca no pasto e um
+mundo enorme para descobrir. É um jogo para abrir quando o dia pesar.
+
 Projeto indie, gratuito e livre, distribuído sob a GNU GPL versão 3 ou posterior.
+
+## O que tem no jogo
+
+- **Um mundo enorme, gerado por uma semente.** São 2048×2048 tiles, 4 milhões de pedacinhos de
+  chão, com rios de verdade, lagoas, cachoeiras, praia, serra, estradas de terra e pontes.
+  A mesma semente gera o mesmo mundo em qualquer computador.
+- **Biomas de roça brasileira.** Campos floridos, cerrado dourado com cupinzeiros, mata
+  fechada com cogumelos e samambaias, Serra das Araucárias, rochedos, brejo com taboa e praia
+  com coqueiros. O nome da região aparece quando o Ren entra nela.
+- **Lugares para visitar.** A igrejinha, o cruzeiro no morro, o moinho, a casa da vó, o sítio
+  do pastor, oratórios na beira da estrada, o Jequitibá Ancião, o bosque dos ipês, o bambuzal,
+  o campo dos ventos e mais, cada um com nome próprio em cada mundo.
+- **A fazenda dos tios.** A casa onde o Ren dorme, o poço, o paiol, a horta, o galinheiro, o
+  pasto, o varal da Tia Cida, o balanço na mangueira e o trigal cercado.
+- **Coisas para fazer.**
+  - cortar árvore e juntar madeira;
+  - arar a terra, plantar trigo, milho, cenoura e abóbora, regar e colher;
+  - cavar atrás de achados: minhoca, batata, moeda antiga, cristal...;
+  - ordenhar as vacas num minigame de ritmo;
+  - dar grãos às galinhas e pegar os ovos no dia seguinte;
+  - fazer carinho na gata Paçoca e no cachorro Pipoca, que vai atrás do Ren pelo mundo;
+  - pegar os tesouros que brilham pelo chão.
+- **Missões do dia.** Três missões novas a cada manhã, com recompensa. As sementes de cenoura
+  e de abóbora só vêm delas.
+- **Dia e noite.** O sol se põe, os vaga-lumes acendem, e dormir na casa dos tios passa a
+  noite, faz a horta crescer e salva o jogo.
+- **Vários mundos.** Pelo menu dá para criar quantos mundos quiser, com ou sem semente
+  escolhida, e voltar a qualquer um deles.
+- **Leve.** Roda liso até num Celeron com gráfico integrado.
 
 ## Como jogar
 
@@ -11,30 +46,36 @@ Projeto indie, gratuito e livre, distribuído sob a GNU GPL versão 3 ou posteri
 | --- | --- |
 | WASD ou setas | o Ren anda |
 | Shift | o Ren trota |
-| F ou Espaço | interage: abre porteira, corta, ara, planta, rega, cava, colhe, dorme |
+| F ou Espaço | interage: abre porteira, corta, ara, planta, rega, cava, colhe, ordenha, faz carinho, dorme |
 | E ou Tab | abre a bolsa |
 | 1 a 4 ou rodinha do mouse | escolhe o item da hotbar |
 | Esc | pausa |
 | F11 | tela cheia |
 
 A bolsa tem 10 espaços, e os 4 primeiros formam a hotbar. O Ren começa com machado, enxada,
-regador, pão, pá e algumas sementes. A horta só cresce nos dias em que foi regada; dormir na
-casa dos tios passa a noite e salva o jogo.
+regador, pão, pá e algumas sementes. A dica "F ..." flutua sobre o que dá para fazer na frente
+dele. A horta só cresce nos dias em que foi regada.
 
-A imagem é desenhada em 480×270 e ampliada só em passos inteiros, para o pixel ficar nítido em
-qualquer monitor. O chão é desenhado em blocos guardados na memória e só o que aparece na tela é
-redesenhado a cada quadro, o que deixa o jogo leve até em computador fraco.
+## Baixar e abrir
+
+Os pacotes prontos para Windows, macOS e Linux ficam na página de
+[Releases](https://github.com/AnThophicous/a-aventura-de-ren/releases). O jogo é portátil:
+basta descompactar e abrir, sem instalar nada.
+
+- **Windows:** abra `A Aventura de Ren.exe`. Se o Windows avisar que protegeu o computador,
+  clique em "Mais informações" e depois em "Executar assim mesmo".
+- **macOS:** o jogo não tem assinatura da Apple. Na primeira vez, clique com o botão direito
+  em `A Aventura de Ren.app`, escolha "Abrir" e confirme. Há pacotes para Apple Silicon e para
+  Intel.
+- **Linux:** descompacte e rode `./a-aventura-de-ren`. Funciona em Wayland e em X11.
 
 ## Os mundos e a semente
-
-Cada mundo nasce de uma semente. A mesma semente gera o mesmo mundo em qualquer sistema; só a
-fazenda dos tios, onde o Ren começa, é igual em todos os mundos. No menu dá para criar quantos
-mundos quiser, com ou sem semente escolhida.
 
 Cada mundo fica numa pasta própria, com dois arquivos de texto que abrem até no Bloco de Notas:
 
 - `mundo.aadrm`, o mapa inteiro;
-- `progresso.aadrp`, o diário do Ren: dia, hora, bolsa, horta e tudo o que ele mudou no mapa.
+- `progresso.aadrp`, o diário do Ren: dia, hora, bolsa, horta, bichos, missões e tudo o que
+  ele mudou no mapa.
 
 | Sistema | Pasta dos mundos |
 | --- | --- |
@@ -48,7 +89,19 @@ Cada mundo fica numa pasta própria, com dois arquivos de texto que abrem até n
 - Se algum desses arquivos estiver com problema, o jogo mostra a linha com defeito e espera:
   conserte o arquivo e aperte Enter para tentar de novo.
 
-O jogo é portátil: não tem instalador e não grava nada fora dessa pasta.
+O jogo não grava nada fora dessa pasta.
+
+## Por dentro
+
+- Escrito em Rust, sem motor de jogo. A janela usa winit e softbuffer; todo o resto é código
+  próprio: gerador de mundo, formatos de arquivo, fonte em pixel com acentos, desenho dos
+  sprites e do cenário, e regras do jogo.
+- A arte é desenhada por código ao abrir o jogo, numa paleta própria de roça. A tela tem
+  480×270 pixels e é ampliada só em passos inteiros, para o pixel ficar nítido.
+- O chão é pintado em blocos guardados na memória, e só o que aparece na tela é redesenhado
+  a cada quadro.
+- O código segue Clean Code e Clean Architecture, em camadas: domínio, aplicação,
+  infraestrutura e apresentação.
 
 ## Compilar
 
@@ -57,3 +110,8 @@ Com o [Rust](https://rustup.rs) 1.88 ou mais novo:
 ```sh
 cargo run --release
 ```
+
+## Licença
+
+[GNU GPL versão 3 ou posterior](LICENSE). Pode jogar, estudar, mudar e compartilhar, desde
+que o código continue livre.

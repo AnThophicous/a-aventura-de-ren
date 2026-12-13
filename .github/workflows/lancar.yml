@@ -1,0 +1,116 @@
+name: Lançar
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  NOME: A Aventura de Ren
+  BINARIO: a-aventura-de-ren
+
+jobs:
+  compilar:
+    name: ${{ matrix.pacote }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - maquina: ubuntu-22.04
+            alvo: x86_64-unknown-linux-gnu
+            pacote: linux-x86_64
+          - maquina: windows-latest
+            alvo: x86_64-pc-windows-msvc
+            pacote: windows-x86_64
+          - maquina: macos-14
+            alvo: aarch64-apple-darwin
+            pacote: macos-apple-silicon
+          - maquina: macos-14
+            alvo: x86_64-apple-darwin
+            pacote: macos-intel
+    runs-on: ${{ matrix.maquina }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.alvo }}
+      - name: Bibliotecas de som do Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.alvo }}
+      - name: Compilar
+        run: cargo build --release --locked --target ${{ matrix.alvo }}
+      - name: Empacotar para Linux
+        if: runner.os == 'Linux'
+        run: |
+          pasta="$NOME"
+          mkdir -p "$pasta"
+          cp "target/${{ matrix.alvo }}/release/$BINARIO" "$pasta/$BINARIO"
+          cp LICENSE README.md "$pasta/"
+          tar -czf "$BINARIO-${{ github.ref_name }}-${{ matrix.pacote }}.tar.gz" "$pasta"
+      - name: Empacotar para Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pasta = "$env:NOME"
+          New-Item -ItemType Directory -Path $pasta | Out-Null
+          Copy-Item "target/${{ matrix.alvo }}/release/$env:BINARIO.exe" "$pasta/$env:NOME.exe"
+          Copy-Item LICENSE, README.md $pasta
+          Compress-Archive -Path $pasta -DestinationPath "$env:BINARIO-${{ github.ref_name }}-${{ matrix.pacote }}.zip"
+      - name: Empacotar para macOS
+        if: runner.os == 'macOS'
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          app="$NOME.app"
+          mkdir -p "$app/Contents/MacOS"
+          cp "target/${{ matrix.alvo }}/release/$BINARIO" "$app/Contents/MacOS/$BINARIO"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>$NOME</string>
+            <key>CFBundleDisplayName</key><string>$NOME</string>
+            <key>CFBundleIdentifier</key><string>io.github.anthophicous.a-aventura-de-ren</string>
+            <key>CFBundleExecutable</key><string>$BINARIO</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$versao</string>
+            <key>CFBundleVersion</key><string>$versao</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          ditto -c -k --keepParent "$app" "$BINARIO-${{ github.ref_name }}-${{ matrix.pacote }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.pacote }}
+          path: |
+            *.tar.gz
+            *.zip
+
+  publicar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Notas da versão a partir da tag
+        run: |
+          git fetch --force --tags
+          git tag -l --format='%(contents)' "${{ github.ref_name }}" > notas.md
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: A Aventura de Ren! ${{ github.ref_name }}
+          body_path: notas.md
+          files: pacotes/*

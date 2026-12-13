@@ -6,6 +6,8 @@ rust-version = "1.88"
 description = "Exploração tranquila pelo mundo de Ren, um garotinho de dez anos que mora numa fazenda com os tios."
 license = "GPL-3.0-or-later"
 readme = "README.md"
+repository = "https://github.com/AnThophicous/a-aventura-de-ren"
+homepage = "https://github.com/AnThophicous/a-aventura-de-ren"
 categories = ["games"]
 publish = false
 

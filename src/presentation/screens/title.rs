@@ -16,6 +16,9 @@ const TITLE: &str = "A Aventura de Ren!";
 const TITLE_SCALE: i32 = 2;
 const TITLE_TOP: i32 = 40;
 const MENU_TOP: i32 = 112;
+const DEDICATION: &str = "Para o Rick, com carinho — amigo secreto do servidor dos programadores";
+const FOOTER_RISE: i32 = 20;
+const VERSION_MARGIN: i32 = 6;
 const HORIZON: i32 = 182;
 const SKY: [Ink; 7] = [
     Ink::Night,
@@ -115,6 +118,20 @@ impl Title {
         art.font
             .draw_scaled(canvas, TITLE, (left, TITLE_TOP), Ink::Paper, TITLE_SCALE);
         self.menu.draw(canvas, art, MENU_TOP, self.seconds);
+        let dedication_left = (SCREEN_WIDTH - art.font.width_of(DEDICATION)) / 2;
+        let footer = SCREEN_HEIGHT - FOOTER_RISE;
+        art.font.draw(
+            canvas,
+            DEDICATION,
+            (dedication_left + 1, footer + 1),
+            Ink::Outline,
+        );
+        art.font
+            .draw(canvas, DEDICATION, (dedication_left, footer), Ink::Paper);
+        let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+        let version_left = SCREEN_WIDTH - art.font.width_of(&version) - VERSION_MARGIN;
+        art.font
+            .draw(canvas, &version, (version_left, footer), Ink::Straw4);
     }
 }
 
